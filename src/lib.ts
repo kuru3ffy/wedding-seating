@@ -1,0 +1,371 @@
+import type { AppData, Guest, PairRule, Plan, TableDef } from "./types";
+import { seatId } from "./types";
+
+export const uid = () =>
+  Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
+
+const STORAGE_KEY = "wedding-seating-v1";
+
+export function loadData(): AppData | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AppData;
+    if (!parsed.guests || !parsed.tables || !parsed.plans) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function saveData(data: AppData) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch {
+    // 保存に失敗してもアプリは継続する
+  }
+}
+
+export function seedData(): AppData {
+  const mkGuest = (
+    name: string,
+    kana: string,
+    side: Guest["side"],
+    tags: string[],
+    extra: Partial<Guest> = {},
+  ): Guest => ({
+    id: uid(),
+    name,
+    kana,
+    side,
+    tags,
+    attendance: "yes",
+    allergy: "",
+    speech: false,
+    memo: "",
+    ...extra,
+  });
+  const guests: Guest[] = [
+    mkGuest("サンプル 太郎", "さんぷる たろう", "groom", ["会社"]),
+    mkGuest("サンプル 花子", "さんぷる はなこ", "bride", ["中学校"]),
+    mkGuest("サンプル 一郎", "さんぷる いちろう", "groom", ["会社", "英語"]),
+    mkGuest("サンプル 美咲", "さんぷる みさき", "bride", ["中学校", "英語"]),
+    mkGuest("サンプル 健", "さんぷる けん", "groom", ["大学"]),
+    mkGuest("サンプル 葵", "さんぷる あおい", "bride", ["大学"]),
+    mkGuest("サンプル 父", "さんぷる ちち", "groom", ["親族"]),
+    mkGuest("サンプル 母", "さんぷる はは", "bride", ["親族"], {
+      allergy: "えび",
+    }),
+    mkGuest("サンプル 翔", "さんぷる しょう", "common", ["会社"], {
+      speech: true,
+    }),
+    mkGuest("サンプル 凛", "さんぷる りん", "bride", ["会社", "日本語"]),
+  ];
+  const tables: TableDef[] = [
+    { id: uid(), name: "A卓", shape: "round", seats: 8, zone: "front" },
+    { id: uid(), name: "B卓", shape: "round", seats: 8, zone: "middle" },
+    { id: uid(), name: "C卓", shape: "round", seats: 8, zone: "back" },
+  ];
+  const plan: Plan = {
+    id: uid(),
+    name: "配置案 1",
+    assignments: {},
+    fixed: {},
+    reasons: {},
+  };
+  return {
+    guests,
+    tables,
+    plans: [plan],
+    activePlanId: plan.id,
+    rules: [],
+  };
+}
+
+/** 全テーブルの全席ID一覧 */
+export function allSeatIds(tables: TableDef[]): string[] {
+  const ids: string[] = [];
+  for (const t of tables) {
+    for (let i = 0; i < t.seats; i++) ids.push(seatId(t.id, i));
+  }
+  return ids;
+}
+
+export interface AutoAssignResult {
+  assignments: Record<string, string>;
+  reasons: Record<string, string>;
+  warnings: string[];
+  unseated: string[];
+}
+
+/**
+ * 貪欲な自動配置。
+ * - 対象は出席・仮出席のゲスト
+ * - 固定席は動かさない
+ * - スコア: 共通タグ×2、推奨ルール+6、親族タグは後方ゾーン+3、NGルールは強く回避
+ */
+export function autoAssign(
+  guests: Guest[],
+  tables: TableDef[],
+  rules: PairRule[],
+  plan: Plan,
+): AutoAssignResult {
+  const guestById = new Map(guests.map((g) => [g.id, g]));
+  const assignments: Record<string, string> = {};
+  const reasons: Record<string, string> = { ...plan.reasons };
+
+  // 固定席を先に確定
+  const fixedGuestIds = new Set<string>();
+  for (const [sid, isFixed] of Object.entries(plan.fixed)) {
+    if (isFixed && plan.assignments[sid]) {
+      assignments[sid] = plan.assignments[sid];
+      fixedGuestIds.add(plan.assignments[sid]);
+    }
+  }
+
+  const targets = guests.filter(
+    (g) => g.attendance !== "no" && !fixedGuestIds.has(g.id),
+  );
+  // 制約の多い順（ルール関与数→タグ数）に処理すると安定する
+  const ruleCount = (id: string) =>
+    rules.filter((r) => r.a === id || r.b === id).length;
+  targets.sort(
+    (x, y) =>
+      ruleCount(y.id) - ruleCount(x.id) || y.tags.length - x.tags.length,
+  );
+
+  const occupied = new Set(Object.keys(assignments));
+  const tableOfGuest = new Map<string, string>();
+  for (const [sid, gid] of Object.entries(assignments)) {
+    tableOfGuest.set(gid, sid.split(":")[0]);
+  }
+  const tablemates = (tableId: string): Guest[] => {
+    const list: Guest[] = [];
+    for (const [sid, gid] of Object.entries(assignments)) {
+      if (sid.split(":")[0] === tableId) {
+        const g = guestById.get(gid);
+        if (g) list.push(g);
+      }
+    }
+    return list;
+  };
+
+  const unseated: string[] = [];
+
+  for (const guest of targets) {
+    let bestSeat: string | null = null;
+    let bestScore = -Infinity;
+    let bestWhy: string[] = [];
+
+    for (const table of tables) {
+      const mates = tablemates(table.id);
+      for (let i = 0; i < table.seats; i++) {
+        const sid = seatId(table.id, i);
+        if (occupied.has(sid)) continue;
+
+        let score = 0;
+        const why: string[] = [];
+        const shared = new Map<string, number>();
+        for (const mate of mates) {
+          for (const tag of guest.tags) {
+            if (mate.tags.includes(tag)) {
+              score += 2;
+              shared.set(tag, (shared.get(tag) ?? 0) + 1);
+            }
+          }
+          for (const rule of rules) {
+            const isPair =
+              (rule.a === guest.id && rule.b === mate.id) ||
+              (rule.b === guest.id && rule.a === mate.id);
+            if (!isPair) continue;
+            if (rule.kind === "recommend") {
+              score += 6;
+              why.push(`${mate.name}さんと推奨ペア`);
+            } else {
+              score -= 100;
+            }
+          }
+        }
+        for (const [tag, n] of shared) {
+          why.push(`タグ #${tag} が同卓${n}人と一致`);
+        }
+        if (guest.tags.includes("親族") && table.zone === "back") {
+          score += 3;
+          why.push("親族のため後方の卓を優先");
+        }
+        // ばらけすぎ防止の微加点（同卓に人がいる席を優先）
+        score += mates.length * 0.1;
+
+        if (score > bestScore) {
+          bestScore = score;
+          bestSeat = sid;
+          bestWhy = why;
+        }
+      }
+    }
+
+    if (bestSeat) {
+      assignments[bestSeat] = guest.id;
+      occupied.add(bestSeat);
+      tableOfGuest.set(guest.id, bestSeat.split(":")[0]);
+      reasons[guest.id] =
+        bestWhy.length > 0 ? bestWhy.join("／") : "空き席へ配置";
+    } else {
+      unseated.push(guest.id);
+      delete reasons[guest.id];
+    }
+  }
+
+  // NG違反の警告
+  const warnings: string[] = [];
+  for (const rule of rules) {
+    if (rule.kind !== "ng") continue;
+    const ta = tableOfGuest.get(rule.a);
+    const tb = tableOfGuest.get(rule.b);
+    if (ta && tb && ta === tb) {
+      const ga = guestById.get(rule.a);
+      const gb = guestById.get(rule.b);
+      const table = tables.find((t) => t.id === ta);
+      if (ga && gb && table) {
+        warnings.push(
+          `NGルール違反: ${ga.name}さんと${gb.name}さんが同じ${table.name}になっています`,
+        );
+      }
+    }
+  }
+  for (const gid of unseated) {
+    const g = guestById.get(gid);
+    if (g) warnings.push(`席が足りず未配置: ${g.name}さん`);
+  }
+
+  return { assignments, reasons, warnings, unseated };
+}
+
+/** 配置済みゲストについて、現在の配置に対するNG警告を返す */
+export function currentWarnings(
+  guests: Guest[],
+  tables: TableDef[],
+  rules: PairRule[],
+  plan: Plan,
+): string[] {
+  const guestById = new Map(guests.map((g) => [g.id, g]));
+  const tableOfGuest = new Map<string, string>();
+  for (const [sid, gid] of Object.entries(plan.assignments)) {
+    tableOfGuest.set(gid, sid.split(":")[0]);
+  }
+  const warnings: string[] = [];
+  for (const rule of rules) {
+    if (rule.kind !== "ng") continue;
+    const ta = tableOfGuest.get(rule.a);
+    const tb = tableOfGuest.get(rule.b);
+    if (ta && tb && ta === tb) {
+      const ga = guestById.get(rule.a);
+      const gb = guestById.get(rule.b);
+      const table = tables.find((t) => t.id === ta);
+      if (ga && gb && table) {
+        warnings.push(
+          `NG: ${ga.name}さんと${gb.name}さんが同じ${table.name}です`,
+        );
+      }
+    }
+  }
+  return warnings;
+}
+
+/* ---------- CSV ---------- */
+
+function csvEscape(v: string): string {
+  if (/[",\n]/.test(v)) return `"${v.replace(/"/g, '""')}"`;
+  return v;
+}
+
+export function guestsToCsv(guests: Guest[]): string {
+  const header = "名前,よみがな,側,タグ,出欠,アレルギー,スピーチ,メモ";
+  const sideLabel = (s: Guest["side"]) =>
+    s === "groom" ? "新郎" : s === "bride" ? "新婦" : "共通";
+  const attLabel = (a: Guest["attendance"]) =>
+    a === "yes" ? "出席" : a === "maybe" ? "仮出席" : "欠席";
+  const rows = guests.map((g) =>
+    [
+      g.name,
+      g.kana,
+      sideLabel(g.side),
+      g.tags.join(" "),
+      attLabel(g.attendance),
+      g.allergy,
+      g.speech ? "○" : "",
+      g.memo,
+    ]
+      .map(csvEscape)
+      .join(","),
+  );
+  return [header, ...rows].join("\n");
+}
+
+function parseCsvLine(line: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let inQuote = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (inQuote) {
+      if (c === '"') {
+        if (line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          inQuote = false;
+        }
+      } else {
+        cur += c;
+      }
+    } else if (c === '"') {
+      inQuote = true;
+    } else if (c === ",") {
+      out.push(cur);
+      cur = "";
+    } else {
+      cur += c;
+    }
+  }
+  out.push(cur);
+  return out;
+}
+
+export function csvToGuests(text: string): Guest[] {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim() !== "");
+  if (lines.length === 0) return [];
+  const first = parseCsvLine(lines[0]);
+  const hasHeader = first[0].includes("名前");
+  const body = hasHeader ? lines.slice(1) : lines;
+  const guests: Guest[] = [];
+  for (const line of body) {
+    const cols = parseCsvLine(line);
+    if (!cols[0]?.trim()) continue;
+    const side: Guest["side"] = cols[2]?.includes("新婦")
+      ? "bride"
+      : cols[2]?.includes("共通")
+        ? "common"
+        : "groom";
+    const attendance: Guest["attendance"] = cols[4]?.includes("欠席")
+      ? "no"
+      : cols[4]?.includes("仮")
+        ? "maybe"
+        : "yes";
+    guests.push({
+      id: uid(),
+      name: cols[0].trim(),
+      kana: (cols[1] ?? "").trim(),
+      side,
+      tags: (cols[3] ?? "")
+        .split(/[\s、,]+/)
+        .map((t) => t.replace(/^#/, "").trim())
+        .filter(Boolean),
+      attendance,
+      allergy: (cols[5] ?? "").trim(),
+      speech: (cols[6] ?? "").includes("○"),
+      memo: (cols[7] ?? "").trim(),
+    });
+  }
+  return guests;
+}

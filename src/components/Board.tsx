@@ -1,0 +1,514 @@
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import type { DragEndEvent, DragStartEvent } from "@dnd-kit/core";
+import { useState } from "react";
+import type { ReactNode } from "react";
+import {
+  Badge,
+  Box,
+  Button,
+  Card,
+  Flex,
+  IconButton,
+  Select,
+  Text,
+} from "@radix-ui/themes";
+import type { Guest, Plan, TableDef } from "../types";
+import { ZONE_LABEL, seatId } from "../types";
+import { uid } from "../lib";
+
+interface Props {
+  guests: Guest[];
+  tables: TableDef[];
+  plan: Plan;
+  warnings: string[];
+  onPlanChange: (plan: Plan) => void;
+  onTablesChange: (tables: TableDef[]) => void;
+  onAutoAssign: () => void;
+}
+
+function GuestChip({
+  guest,
+  small = false,
+}: {
+  guest: Guest;
+  small?: boolean;
+}) {
+  return (
+    <Box
+      className="guest-chip"
+      style={{
+        padding: small ? "2px 6px" : "6px 10px",
+        fontSize: small ? 11 : 13,
+      }}
+    >
+      <span>{guest.name}</span>
+      {guest.speech && <span title="スピーチ依頼">🎤</span>}
+      {guest.allergy && <span title={`アレルギー: ${guest.allergy}`}>⚠️</span>}
+    </Box>
+  );
+}
+
+function DraggableGuest({
+  guest,
+  children,
+}: {
+  guest: Guest;
+  children: ReactNode;
+}) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: `guest:${guest.id}`,
+  });
+  return (
+    <div
+      ref={setNodeRef}
+      {...listeners}
+      {...attributes}
+      style={{ opacity: isDragging ? 0.4 : 1, touchAction: "none", cursor: "grab" }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function Seat({
+  table,
+  index,
+  guest,
+  fixed,
+  reason,
+  onToggleFixed,
+  onRemove,
+}: {
+  table: TableDef;
+  index: number;
+  guest: Guest | undefined;
+  fixed: boolean;
+  reason?: string;
+  onToggleFixed: () => void;
+  onRemove: () => void;
+}) {
+  const sid = seatId(table.id, index);
+  const { setNodeRef, isOver } = useDroppable({ id: `seat:${sid}` });
+  return (
+    <div
+      ref={setNodeRef}
+      className={`seat ${isOver ? "seat-over" : ""} ${guest ? "seat-filled" : ""}`}
+      title={reason ? `配置理由: ${reason}` : undefined}
+    >
+      {guest ? (
+        <DraggableGuest guest={guest}>
+          <Flex align="center" gap="1" justify="center">
+            <Text size="1" weight="bold" className="seat-name">
+              {guest.name}
+            </Text>
+            <button
+              className="seat-btn"
+              title={fixed ? "固定を解除" : "この席に固定"}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleFixed();
+              }}
+            >
+              {fixed ? "📌" : "📍"}
+            </button>
+            {!fixed && (
+              <button
+                className="seat-btn"
+                title="未配置に戻す"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRemove();
+                }}
+              >
+                ×
+              </button>
+            )}
+          </Flex>
+          {guest.allergy && (
+            <Text size="1" color="red" align="center" as="div">
+              ⚠ {guest.allergy}
+            </Text>
+          )}
+        </DraggableGuest>
+      ) : (
+        <Text size="1" color="gray">
+          空席
+        </Text>
+      )}
+    </div>
+  );
+}
+
+interface TableViewProps {
+  plan: Plan;
+  guestById: Map<string, Guest>;
+  onToggleFixed: (sid: string) => void;
+  onRemove: (sid: string) => void;
+}
+
+function RoundTable({
+  table,
+  ...rest
+}: { table: TableDef } & TableViewProps) {
+  const size = 300;
+  const radius = 118;
+  return (
+    <div className="round-table-wrap" style={{ width: size, height: size }}>
+      <div className="round-table-center">
+        <Text weight="bold">{table.name}</Text>
+        <Text size="1" color="gray">
+          {table.seats}名・{ZONE_LABEL[table.zone]}
+        </Text>
+      </div>
+      {Array.from({ length: table.seats }, (_, i) => {
+        const angle = (2 * Math.PI * i) / table.seats - Math.PI / 2;
+        const x = size / 2 + radius * Math.cos(angle);
+        const y = size / 2 + radius * Math.sin(angle);
+        const sid = seatId(table.id, i);
+        const gid = rest.plan.assignments[sid];
+        return (
+          <div
+            key={sid}
+            className="seat-pos"
+            style={{ left: x, top: y }}
+          >
+            <Seat
+              table={table}
+              index={i}
+              guest={gid ? rest.guestById.get(gid) : undefined}
+              fixed={!!rest.plan.fixed[sid]}
+              reason={gid ? rest.plan.reasons[gid] : undefined}
+              onToggleFixed={() => rest.onToggleFixed(sid)}
+              onRemove={() => rest.onRemove(sid)}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export default function Board({
+  guests,
+  tables,
+  plan,
+  warnings,
+  onPlanChange,
+  onTablesChange,
+  onAutoAssign,
+}: Props) {
+  const [activeGuest, setActiveGuest] = useState<Guest | null>(null);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+  );
+  const guestById = new Map(guests.map((g) => [g.id, g]));
+  const assignedIds = new Set(Object.values(plan.assignments));
+  const pool = guests.filter(
+    (g) => g.attendance !== "no" && !assignedIds.has(g.id),
+  );
+  const { setNodeRef: poolRef, isOver: poolOver } = useDroppable({ id: "pool" });
+
+  const handleDragEnd = (e: DragEndEvent) => {
+    setActiveGuest(null);
+    const guestId = String(e.active.id).replace("guest:", "");
+    const overId = e.over ? String(e.over.id) : null;
+    if (!overId) return;
+
+    const assignments = { ...plan.assignments };
+    const reasons = { ...plan.reasons };
+    const fromSeat = Object.keys(assignments).find(
+      (sid) => assignments[sid] === guestId,
+    );
+
+    if (overId === "pool") {
+      if (fromSeat) {
+        delete assignments[fromSeat];
+        delete reasons[guestId];
+        onPlanChange({ ...plan, assignments, reasons });
+      }
+      return;
+    }
+    if (!overId.startsWith("seat:")) return;
+    const toSeat = overId.replace("seat:", "");
+    if (fromSeat === toSeat) return;
+    const occupant = assignments[toSeat];
+    if (fromSeat) delete assignments[fromSeat];
+    if (occupant && occupant !== guestId) {
+      if (fromSeat) {
+        assignments[fromSeat] = occupant;
+      }
+      delete reasons[occupant];
+    }
+    assignments[toSeat] = guestId;
+    delete reasons[guestId];
+    onPlanChange({ ...plan, assignments, reasons });
+  };
+
+  const toggleFixed = (sid: string) => {
+    onPlanChange({
+      ...plan,
+      fixed: { ...plan.fixed, [sid]: !plan.fixed[sid] },
+    });
+  };
+  const removeFromSeat = (sid: string) => {
+    const assignments = { ...plan.assignments };
+    const gid = assignments[sid];
+    delete assignments[sid];
+    const reasons = { ...plan.reasons };
+    if (gid) delete reasons[gid];
+    onPlanChange({ ...plan, assignments, reasons });
+  };
+
+  const addTable = () => {
+    const t: TableDef = {
+      id: uid(),
+      name: `${String.fromCharCode(65 + tables.length)}卓`,
+      shape: "round",
+      seats: 8,
+      zone: "middle",
+    };
+    onTablesChange([...tables, t]);
+  };
+  const updateTable = (t: TableDef) => {
+    onTablesChange(tables.map((x) => (x.id === t.id ? t : x)));
+    // 席数が減ったら範囲外の割当を掃除
+    const assignments = { ...plan.assignments };
+    let changed = false;
+    for (const sid of Object.keys(assignments)) {
+      const [tid, idx] = sid.split(":");
+      if (tid === t.id && Number(idx) >= t.seats) {
+        delete assignments[sid];
+        changed = true;
+      }
+    }
+    if (changed) onPlanChange({ ...plan, assignments });
+  };
+  const deleteTable = (id: string) => {
+    onTablesChange(tables.filter((t) => t.id !== id));
+    const assignments = { ...plan.assignments };
+    for (const sid of Object.keys(assignments)) {
+      if (sid.startsWith(id + ":")) delete assignments[sid];
+    }
+    onPlanChange({ ...plan, assignments });
+  };
+
+  return (
+    <Box>
+      <Flex justify="between" align="center" mb="3" wrap="wrap" gap="2">
+        <Text size="4" weight="bold">
+          配置ボード（{plan.name}）
+        </Text>
+        <Flex gap="2" wrap="wrap">
+          <Button size="2" onClick={onAutoAssign}>
+            ✨ 自動配置
+          </Button>
+          <Button size="2" variant="soft" onClick={addTable}>
+            ＋ 卓を追加
+          </Button>
+          <Button
+            size="2"
+            variant="soft"
+            color="gray"
+            onClick={() => window.print()}
+          >
+            🖨 印刷 / PDF
+          </Button>
+        </Flex>
+      </Flex>
+
+      {warnings.length > 0 && (
+        <Card mb="3" className="warning-card">
+          <Flex direction="column" gap="1">
+            {warnings.map((w, i) => (
+              <Text key={i} size="2" color="red">
+                ⚠ {w}
+              </Text>
+            ))}
+          </Flex>
+        </Card>
+      )}
+
+      <DndContext
+        sensors={sensors}
+        onDragStart={(e: DragStartEvent) => {
+          const gid = String(e.active.id).replace("guest:", "");
+          setActiveGuest(guestById.get(gid) ?? null);
+        }}
+        onDragEnd={handleDragEnd}
+        onDragCancel={() => setActiveGuest(null)}
+      >
+        <Card mb="4" ref={poolRef} className={poolOver ? "pool-over" : ""}>
+          <Text size="2" weight="bold" mb="2" as="div">
+            未配置のゲスト（{pool.length}人）― 席へドラッグ
+          </Text>
+          <Flex gap="2" wrap="wrap">
+            {pool.map((g) => (
+              <DraggableGuest key={g.id} guest={g}>
+                <GuestChip guest={g} />
+              </DraggableGuest>
+            ))}
+            {pool.length === 0 && (
+              <Text size="2" color="gray">
+                全員配置済みです
+              </Text>
+            )}
+          </Flex>
+        </Card>
+
+        <Flex gap="4" wrap="wrap">
+          {tables.map((table) => (
+            <Card key={table.id} className="table-card">
+              <Flex justify="between" align="center" mb="2" gap="2">
+                <Flex gap="2" align="center">
+                  <Select.Root
+                    size="1"
+                    value={table.shape}
+                    onValueChange={(v) =>
+                      updateTable({ ...table, shape: v as TableDef["shape"] })
+                    }
+                  >
+                    <Select.Trigger />
+                    <Select.Content>
+                      <Select.Item value="round">円卓</Select.Item>
+                      <Select.Item value="long">長卓</Select.Item>
+                    </Select.Content>
+                  </Select.Root>
+                  <Select.Root
+                    size="1"
+                    value={table.zone}
+                    onValueChange={(v) =>
+                      updateTable({ ...table, zone: v as TableDef["zone"] })
+                    }
+                  >
+                    <Select.Trigger />
+                    <Select.Content>
+                      <Select.Item value="front">前方</Select.Item>
+                      <Select.Item value="middle">中央</Select.Item>
+                      <Select.Item value="back">後方</Select.Item>
+                    </Select.Content>
+                  </Select.Root>
+                  <Select.Root
+                    size="1"
+                    value={String(table.seats)}
+                    onValueChange={(v) =>
+                      updateTable({ ...table, seats: Number(v) })
+                    }
+                  >
+                    <Select.Trigger />
+                    <Select.Content>
+                      {[4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => (
+                        <Select.Item key={n} value={String(n)}>
+                          {n}席
+                        </Select.Item>
+                      ))}
+                    </Select.Content>
+                  </Select.Root>
+                </Flex>
+                <IconButton
+                  size="1"
+                  variant="ghost"
+                  color="red"
+                  title="卓を削除"
+                  onClick={() => deleteTable(table.id)}
+                >
+                  🗑
+                </IconButton>
+              </Flex>
+
+              {table.shape === "round" ? (
+                <RoundTable
+                  table={table}
+                  plan={plan}
+                  guestById={guestById}
+                  onToggleFixed={toggleFixed}
+                  onRemove={removeFromSeat}
+                />
+              ) : (
+                <Box>
+                  <Flex gap="1" wrap="wrap" justify="center" mb="1">
+                    {Array.from(
+                      { length: Math.ceil(table.seats / 2) },
+                      (_, i) => i,
+                    ).map((i) => {
+                      const sid = seatId(table.id, i);
+                      const gid = plan.assignments[sid];
+                      return (
+                        <Seat
+                          key={sid}
+                          table={table}
+                          index={i}
+                          guest={gid ? guestById.get(gid) : undefined}
+                          fixed={!!plan.fixed[sid]}
+                          reason={gid ? plan.reasons[gid] : undefined}
+                          onToggleFixed={() => toggleFixed(sid)}
+                          onRemove={() => removeFromSeat(sid)}
+                        />
+                      );
+                    })}
+                  </Flex>
+                  <Box className="long-table-bar">
+                    <Text size="1" align="center" as="div">
+                      {table.name}（{ZONE_LABEL[table.zone]}）
+                    </Text>
+                  </Box>
+                  <Flex gap="1" wrap="wrap" justify="center" mt="1">
+                    {Array.from(
+                      { length: Math.floor(table.seats / 2) },
+                      (_, i) => Math.ceil(table.seats / 2) + i,
+                    ).map((i) => {
+                      const sid = seatId(table.id, i);
+                      const gid = plan.assignments[sid];
+                      return (
+                        <Seat
+                          key={sid}
+                          table={table}
+                          index={i}
+                          guest={gid ? guestById.get(gid) : undefined}
+                          fixed={!!plan.fixed[sid]}
+                          reason={gid ? plan.reasons[gid] : undefined}
+                          onToggleFixed={() => toggleFixed(sid)}
+                          onRemove={() => removeFromSeat(sid)}
+                        />
+                      );
+                    })}
+                  </Flex>
+                </Box>
+              )}
+
+              <Flex gap="1" mt="2" wrap="wrap">
+                {Object.entries(plan.assignments)
+                  .filter(([sid]) => sid.startsWith(table.id + ":"))
+                  .map(([, gid]) => {
+                    const g = guestById.get(gid);
+                    if (!g) return null;
+                    return (
+                      <Badge key={gid} variant="soft" color="gray">
+                        {g.name}
+                        {g.tags.map((t) => ` #${t}`).join("")}
+                      </Badge>
+                    );
+                  })}
+              </Flex>
+            </Card>
+          ))}
+        </Flex>
+
+        <DragOverlay>
+          {activeGuest ? <GuestChip guest={activeGuest} /> : null}
+        </DragOverlay>
+      </DndContext>
+
+      <Text size="1" color="gray" mt="3" as="div">
+        席の 📍 で固定すると自動配置でも動きません。席にカーソルを合わせると自動配置の理由が見られます。
+      </Text>
+    </Box>
+  );
+}
