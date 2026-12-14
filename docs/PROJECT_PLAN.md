@@ -77,7 +77,7 @@ flowchart LR
 - バックエンド：Go 製 API（`backend/`）。プロジェクト単位でアプリデータを保存・取得
 - データベース：PostgreSQL（JSONB ドキュメント保存。Neon 想定）
 - デプロイ先：Google Cloud Run（Dockerfile・docker-compose 付き）
-- 認証：Google OAuth（予定）
+- 認証：合言葉（アクセストークン）方式を実装済み。Google OAuth は将来対応
 - CI/CD：GitHub Actions、イメージ管理：Artifact Registry、シークレット管理：Secret Manager
 
 ## 7. 自動配置の方式

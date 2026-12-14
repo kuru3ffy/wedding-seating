@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
@@ -30,6 +31,7 @@ var errNotFound = errors.New("not found")
 
 type server struct {
 	store store
+	token string
 }
 
 func main() {
@@ -52,11 +54,15 @@ func main() {
 		log.Printf("storage: file (%s)", path)
 	}
 
-	s := &server{store: st}
+	token := os.Getenv("ACCESS_TOKEN")
+	if token == "" {
+		log.Println("WARNING: ACCESS_TOKEN is not set; API is unauthenticated (dev only)")
+	}
+	s := &server{store: st, token: token}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", s.health)
-	mux.HandleFunc("GET /api/projects/{id}", s.getProject)
-	mux.HandleFunc("PUT /api/projects/{id}", s.putProject)
+	mux.HandleFunc("GET /api/projects/{id}", s.requireToken(s.getProject))
+	mux.HandleFunc("PUT /api/projects/{id}", s.requireToken(s.putProject))
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -64,6 +70,22 @@ func main() {
 	}
 	log.Printf("listening on :%s", port)
 	log.Fatal(http.ListenAndServe(":"+port, cors(mux)))
+}
+
+// requireToken は合言葉（アクセストークン）認証。
+// ACCESS_TOKEN が設定されている場合、Authorization: Bearer <token> を要求する。
+func (s *server) requireToken(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.token != "" {
+			got := r.Header.Get("Authorization")
+			want := "Bearer " + s.token
+			if subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 {
+				writeError(w, http.StatusUnauthorized, "unauthorized")
+				return
+			}
+		}
+		next(w, r)
+	}
 }
 
 func cors(next http.Handler) http.Handler {
@@ -74,7 +96,7 @@ func cors(next http.Handler) http.Handler {
 			origin == "http://127.0.0.1:5173" {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Methods", "GET, PUT, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)

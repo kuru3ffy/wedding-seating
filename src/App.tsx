@@ -8,6 +8,7 @@ import {
   Select,
   Tabs,
   Text,
+  TextField,
 } from "@radix-ui/themes";
 import type { AppData, Guest, Plan, PrintFormat, PrintMode, TableDef } from "./types";
 import { ATTENDANCE_LABEL, PRINT_MODE_LABEL, ZONE_LABEL } from "./types";
@@ -20,7 +21,14 @@ import {
   seedData,
   uid,
 } from "./lib";
-import { apiEnabled, fetchRemoteData, pushRemoteData } from "./api";
+import {
+  UnauthorizedError,
+  apiEnabled,
+  fetchRemoteData,
+  getToken,
+  pushRemoteData,
+  setToken,
+} from "./api";
 import GuestPanel from "./components/GuestPanel";
 import Board from "./components/Board";
 import RulesPanel from "./components/RulesPanel";
@@ -147,12 +155,19 @@ export default function App() {
   const [tabNotice, setTabNotice] = useState(false);
   const [printMode, setPrintMode] = useState<PrintMode>("prep");
   const [printFormat, setPrintFormat] = useState<PrintFormat>("layout");
+  const [tokenInput, setTokenInput] = useState(getToken());
+  const [authError, setAuthError] = useState(false);
 
   useEffect(() => {
     setSaveError(!saveData(data));
     if (!apiEnabled) return;
     const timer = setTimeout(() => {
-      pushRemoteData(data).catch(() => setSaveError(true));
+      pushRemoteData(data)
+        .then(() => setAuthError(false))
+        .catch((e) => {
+          if (e instanceof UnauthorizedError) setAuthError(true);
+          else setSaveError(true);
+        });
     }, 800);
     return () => clearTimeout(timer);
   }, [data]);
@@ -164,7 +179,10 @@ export default function App() {
       .then((remote) => {
         if (remote) setData(remote);
       })
-      .catch(() => setSaveError(true));
+      .catch((e) => {
+        if (e instanceof UnauthorizedError) setAuthError(true);
+        else setSaveError(true);
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -309,6 +327,51 @@ export default function App() {
             タグと人間関係で自動配置。あとはドラッグで手直し。
           </Text>
         </header>
+
+        {apiEnabled && (
+          <Flex
+            className="no-print"
+            gap="2"
+            align="center"
+            wrap="wrap"
+            mb="3"
+          >
+            <Text size="2" weight="bold">
+              合言葉:
+            </Text>
+            <TextField.Root
+              size="2"
+              type="password"
+              placeholder="サーバー同期の合言葉"
+              value={tokenInput}
+              onChange={(e) => setTokenInput(e.target.value)}
+              style={{ minWidth: 200 }}
+            />
+            <Button
+              size="2"
+              variant="soft"
+              color="gray"
+              onClick={() => {
+                setToken(tokenInput.trim());
+                fetchRemoteData()
+                  .then((remote) => {
+                    setAuthError(false);
+                    if (remote) setData(remote);
+                  })
+                  .catch((e) => {
+                    if (e instanceof UnauthorizedError) setAuthError(true);
+                  });
+              }}
+            >
+              接続
+            </Button>
+            {authError && (
+              <Text size="2" color="red">
+                合言葉が違うため、サーバーと同期できていません。
+              </Text>
+            )}
+          </Flex>
+        )}
 
         {saveError && (
           <Box className="no-print warning-card" p="3" mb="3">
