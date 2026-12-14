@@ -105,7 +105,7 @@ body {
 /* 座席: 名札 */
 .seat {
   width: 92px;
-  min-height: 36px;
+  min-height: 44px;
   border-radius: 2px;
   border: 1px dashed var(--hairline);
   background: transparent;
@@ -131,10 +131,9 @@ body {
 }
 .seat-name {
   font-weight: 700;
-  max-width: 58px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.3;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 .seat-btn {
   border: none;

@@ -120,10 +120,10 @@ function Seat({
     >
       {guest ? (
         <DraggableGuest guest={guest} disabled={fixed}>
-          <Flex align="center" gap="1" justify="center">
-            <Text size="1" weight="bold" className="seat-name">
-              {guest.name}
-            </Text>
+          <Text size="2" weight="bold" className="seat-name" as="div">
+            {guest.name}
+          </Text>
+          <Flex align="center" gap="2" justify="center">
             <button
               className="seat-btn"
               title={fixed ? "固定を解除" : "この席に固定"}
@@ -143,7 +143,7 @@ function Seat({
                   onRemove();
                 }}
               >
-                ×
+                外す
               </button>
             )}
           </Flex>
@@ -174,9 +174,9 @@ function RoundTable({
   ...rest
 }: { table: TableDef } & TableViewProps) {
   const size = 316;
-  const radius = 126;
-  // 席数が多いほど名札を細くして、隣同士が重ならないようにする
-  const seatWidth = table.seats <= 8 ? 84 : table.seats <= 10 ? 74 : 60;
+  // 席ボックスが枠からはみ出さず、隣同士も重ならない半径と幅
+  const radius = table.seats <= 8 ? 116 : table.seats <= 10 ? 123 : 128;
+  const seatWidth = table.seats <= 8 ? 80 : table.seats <= 10 ? 70 : 60;
   return (
     <div className="round-table-wrap" style={{ width: size, height: size }}>
       <div className="round-table-center">
