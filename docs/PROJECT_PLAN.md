@@ -72,11 +72,12 @@ flowchart LR
 - データ保存：ブラウザの localStorage（サーバーなし）
 - 費用：0円
 
-### Phase 2 で追加予定
+### Phase 2（バックエンド実装済み・デプロイ準備中）
 
-- バックエンド：Google Cloud Run
-- 認証：Google OAuth
-- データベース：選定中
+- バックエンド：Go 製 API（`backend/`）。プロジェクト単位でアプリデータを保存・取得
+- データベース：PostgreSQL（JSONB ドキュメント保存。Neon 想定）
+- デプロイ先：Google Cloud Run（Dockerfile・docker-compose 付き）
+- 認証：Google OAuth（予定）
 - CI/CD：GitHub Actions、イメージ管理：Artifact Registry、シークレット管理：Secret Manager
 
 ## 7. 自動配置の方式
@@ -97,13 +98,12 @@ flowchart LR
 | フェーズ | 内容 | 状態 |
 | --- | --- | --- |
 | Phase 1 | ローカル完結 MVP（ゲスト管理、配置ボード、自動配置、複数案、CSV、印刷） | 完了・公開済み |
-| Phase 2 | Google ログイン、共同編集、バックエンド＋DB | 予定 |
+| Phase 2 | Google ログイン、共同編集、バックエンド＋DB | バックエンド＋DB 実装済み、デプロイと認証が残り |
 
 - スクール提出：2027年1月17日（デプロイURL提出）、2027年1月18日（修了報告フォーム）
 
 ## 9. 今後の課題
 
-- バックエンド言語・データベースの選定
 - 共同編集時の競合検知の方式（Phase 1 では複数タブ間の再読込のみ対応）
 - 自動配置の精度向上（段階的配置：卓単位→座席単位）
 - 新郎新婦の席（高砂）の扱い

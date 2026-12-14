@@ -20,6 +20,7 @@ import {
   seedData,
   uid,
 } from "./lib";
+import { apiEnabled, fetchRemoteData, pushRemoteData } from "./api";
 import GuestPanel from "./components/GuestPanel";
 import Board from "./components/Board";
 import RulesPanel from "./components/RulesPanel";
@@ -149,7 +150,23 @@ export default function App() {
 
   useEffect(() => {
     setSaveError(!saveData(data));
+    if (!apiEnabled) return;
+    const timer = setTimeout(() => {
+      pushRemoteData(data).catch(() => setSaveError(true));
+    }, 800);
+    return () => clearTimeout(timer);
   }, [data]);
+
+  // 起動時にサーバーのデータがあれば読み込む
+  useEffect(() => {
+    if (!apiEnabled) return;
+    fetchRemoteData()
+      .then((remote) => {
+        if (remote) setData(remote);
+      })
+      .catch(() => setSaveError(true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // 別のタブで変更されたら読み直す（後勝ち上書きの防止）
   useEffect(() => {
