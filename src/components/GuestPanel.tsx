@@ -3,7 +3,6 @@ import {
   Badge,
   Box,
   Button,
-  Card,
   Checkbox,
   Dialog,
   Flex,
@@ -116,9 +115,7 @@ export default function GuestPanel({ guests, onChange, assignedIds }: Props) {
   return (
     <Box>
       <Flex justify="between" align="center" mb="3" wrap="wrap" gap="2">
-        <Text size="4" weight="bold">
-          ゲスト一覧（{guests.length}人）
-        </Text>
+        <span className="section-title">ゲスト一覧（{guests.length}人）</span>
         <Flex gap="2" wrap="wrap">
           <Button size="2" onClick={openNew}>
             ＋ ゲスト追加
@@ -160,9 +157,9 @@ export default function GuestPanel({ guests, onChange, assignedIds }: Props) {
         mb="3"
       />
 
-      <Flex direction="column" gap="2">
+      <Flex direction="column">
         {visible.map((g) => (
-          <Card key={g.id} size="1">
+          <Box key={g.id} className="list-row">
             <Flex justify="between" align="center" gap="2" wrap="wrap">
               <Box>
                 <Flex align="center" gap="2" wrap="wrap">
@@ -203,7 +200,7 @@ export default function GuestPanel({ guests, onChange, assignedIds }: Props) {
                 </Button>
               </Flex>
             </Flex>
-          </Card>
+          </Box>
         ))}
         {visible.length === 0 && (
           <Text color="gray">ゲストがいません。「ゲスト追加」から登録してください。</Text>

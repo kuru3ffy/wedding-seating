@@ -322,14 +322,12 @@ export default function Board({
   return (
     <Box>
       <Flex justify="between" align="center" mb="3" wrap="wrap" gap="2">
-        <Text size="4" weight="bold">
-          配置ボード（{plan.name}）
-        </Text>
+        <span className="section-title">配置ボード（{plan.name}）</span>
         <Flex gap="2" wrap="wrap">
-          <Button size="2" onClick={onAutoAssign}>
+          <Button size="2" className="btn-ink" onClick={onAutoAssign}>
             自動配置
           </Button>
-          <Button size="2" variant="soft" onClick={addTable}>
+          <Button size="2" variant="soft" color="gray" onClick={addTable}>
             ＋ 卓を追加
           </Button>
           <Button

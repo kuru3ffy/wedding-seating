@@ -170,10 +170,7 @@ export default function App() {
     <Box className="app-shell">
       <Container size="4" p="4">
         <header className="app-header no-print">
-          <Flex align="baseline" gap="3" wrap="wrap">
-            <Heading className="app-title">席次表</Heading>
-            <span className="app-title-en">seating chart</span>
-          </Flex>
+          <Heading className="app-title">席次表</Heading>
           <Text size="2" color="gray" as="div" mt="1">
             タグと人間関係で自動配置。あとはドラッグで手直し。
           </Text>
@@ -229,10 +226,10 @@ export default function App() {
               ))}
             </Select.Content>
           </Select.Root>
-          <Button size="2" variant="soft" onClick={addPlan}>
+          <Button size="2" variant="soft" color="gray" onClick={addPlan}>
             ＋ 新しい案
           </Button>
-          <Button size="2" variant="soft" onClick={duplicatePlan}>
+          <Button size="2" variant="soft" color="gray" onClick={duplicatePlan}>
             この案を複製
           </Button>
           <Button

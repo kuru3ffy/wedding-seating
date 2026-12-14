@@ -43,9 +43,7 @@ export default function RulesPanel({ guests, rules, onChange }: Props) {
 
   return (
     <Box>
-      <Text size="4" weight="bold" as="div" mb="2">
-        人間関係ルール
-      </Text>
+      <Box className="section-title" mb="2">人間関係ルール</Box>
       <Text size="2" color="gray" as="div" mb="3">
         推奨ペアは自動配置で同じ卓に寄せ、NGペアは離します。タグ「親族」のゲストは自動配置で後方の卓を優先します。
       </Text>
@@ -105,9 +103,9 @@ export default function RulesPanel({ guests, rules, onChange }: Props) {
         )}
       </Card>
 
-      <Flex direction="column" gap="2">
+      <Flex direction="column">
         {rules.map((r) => (
-          <Card key={r.id} size="1">
+          <Box key={r.id} className="list-row">
             <Flex justify="between" align="center">
               <Flex gap="2" align="center" wrap="wrap">
                 <Badge color={r.kind === "recommend" ? "green" : "red"}>
@@ -127,7 +125,7 @@ export default function RulesPanel({ guests, rules, onChange }: Props) {
                 削除
               </Button>
             </Flex>
-          </Card>
+          </Box>
         ))}
         {rules.length === 0 && (
           <Text color="gray">ルールはまだありません。</Text>
