@@ -20,8 +20,8 @@ import {
   Select,
   Text,
 } from "@radix-ui/themes";
-import type { Guest, Plan, PrintMode, TableDef } from "../types";
-import { MAX_TABLES, PRINT_MODE_LABEL, ZONE_LABEL, seatId } from "../types";
+import type { Guest, Plan, PrintFormat, PrintMode, TableDef } from "../types";
+import { MAX_TABLES, PRINT_FORMAT_LABEL, PRINT_MODE_LABEL, ZONE_LABEL, seatId } from "../types";
 import { seatsToCsv, uid } from "../lib";
 
 interface Props {
@@ -31,6 +31,8 @@ interface Props {
   warnings: string[];
   printMode: PrintMode;
   onPrintModeChange: (mode: PrintMode) => void;
+  printFormat: PrintFormat;
+  onPrintFormatChange: (format: PrintFormat) => void;
   onPlanChange: (plan: Plan) => void;
   onTablesChange: (tables: TableDef[]) => void;
   onAutoAssign: () => void;
@@ -224,6 +226,8 @@ export default function Board({
   warnings,
   printMode,
   onPrintModeChange,
+  printFormat,
+  onPrintFormatChange,
   onPlanChange,
   onTablesChange,
   onAutoAssign,
@@ -396,6 +400,20 @@ export default function Board({
               {(Object.keys(PRINT_MODE_LABEL) as PrintMode[]).map((m) => (
                 <Select.Item key={m} value={m}>
                   {PRINT_MODE_LABEL[m]}
+                </Select.Item>
+              ))}
+            </Select.Content>
+          </Select.Root>
+          <Select.Root
+            size="2"
+            value={printFormat}
+            onValueChange={(v) => onPrintFormatChange(v as PrintFormat)}
+          >
+            <Select.Trigger aria-label="印刷の形式" />
+            <Select.Content>
+              {(Object.keys(PRINT_FORMAT_LABEL) as PrintFormat[]).map((f) => (
+                <Select.Item key={f} value={f}>
+                  {PRINT_FORMAT_LABEL[f]}
                 </Select.Item>
               ))}
             </Select.Content>

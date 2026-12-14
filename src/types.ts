@@ -81,3 +81,10 @@ export const PRINT_MODE_LABEL: Record<PrintMode, string> = {
   staff: "スタッフ用",
   guest: "ゲスト用",
 };
+
+/** 印刷の形式（配置図＝席の並びのまま／一覧） */
+export type PrintFormat = "layout" | "list";
+export const PRINT_FORMAT_LABEL: Record<PrintFormat, string> = {
+  layout: "配置図",
+  list: "一覧",
+};

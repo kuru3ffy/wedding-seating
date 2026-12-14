@@ -244,3 +244,106 @@ body {
 .btn-ink:hover {
   background: #3d3733 !important;
 }
+
+/* 印刷：配置図（席の並びのまま） */
+.print-layout-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+}
+.print-layout-cell {
+  page-break-inside: avoid;
+}
+.print-round-wrap {
+  position: relative;
+  margin: 0 auto;
+}
+.print-round-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 104px;
+  height: 104px;
+  border: 1.5px solid var(--beni);
+  border-radius: 50%;
+  outline: 1px solid var(--beni);
+  outline-offset: 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.print-round-name {
+  font-family: "Shippori Mincho", serif;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--beni);
+}
+.print-round-sub {
+  font-size: 11px;
+  color: #6b625c;
+}
+.print-seat {
+  border: 1px dashed var(--hairline);
+  border-radius: 2px;
+  min-height: 44px;
+  padding: 4px 2px;
+  text-align: center;
+  background: #fff;
+  box-sizing: border-box;
+}
+.print-seat-filled {
+  border: 1px solid var(--hairline);
+  border-top: 2px solid var(--beni);
+}
+.print-seat-name {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.print-seat-note {
+  font-size: 9px;
+  color: var(--beni);
+  line-height: 1.3;
+}
+.print-seat-tags {
+  font-size: 9px;
+  color: #6b625c;
+  line-height: 1.3;
+}
+.print-seat-empty {
+  font-size: 11px;
+  color: #a89a92;
+  line-height: 36px;
+}
+.print-long-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.print-long-row {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.print-long-bar {
+  background: var(--sakura);
+  border-top: 1.5px solid var(--beni);
+  border-bottom: 1.5px solid var(--beni);
+  padding: 6px 24px;
+  font-family: "Shippori Mincho", serif;
+  font-weight: 700;
+  text-align: center;
+}
+@media print {
+  .print-only {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

@@ -9,7 +9,7 @@ import {
   Tabs,
   Text,
 } from "@radix-ui/themes";
-import type { AppData, Guest, Plan, PrintMode, TableDef } from "./types";
+import type { AppData, Guest, Plan, PrintFormat, PrintMode, TableDef } from "./types";
 import { ATTENDANCE_LABEL, PRINT_MODE_LABEL, ZONE_LABEL } from "./types";
 import {
   STORAGE_KEY,
@@ -24,12 +24,128 @@ import GuestPanel from "./components/GuestPanel";
 import Board from "./components/Board";
 import RulesPanel from "./components/RulesPanel";
 
+
+/** 印刷用：席の並びのまま表示する静的な座席 */
+function PrintSeat({
+  guest,
+  mode,
+  width,
+}: {
+  guest: Guest | undefined;
+  mode: PrintMode;
+  width?: number;
+}) {
+  return (
+    <div
+      className={`print-seat ${guest ? "print-seat-filled" : ""}`}
+      style={width ? { width } : undefined}
+    >
+      {guest ? (
+        <>
+          <div className="print-seat-name">{guest.name}</div>
+          {mode !== "guest" && guest.allergy && (
+            <div className="print-seat-note">アレルギー: {guest.allergy}</div>
+          )}
+          {mode !== "guest" && guest.speech && (
+            <div className="print-seat-note">スピーチ</div>
+          )}
+          {mode === "prep" && guest.tags.length > 0 && (
+            <div className="print-seat-tags">
+              {guest.tags.map((t) => `#${t}`).join(" ")}
+            </div>
+          )}
+          {mode === "staff" && guest.attendance !== "yes" && (
+            <div className="print-seat-note">
+              {ATTENDANCE_LABEL[guest.attendance]}
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="print-seat-empty">空席</div>
+      )}
+    </div>
+  );
+}
+
+function PrintTableLayout({
+  table,
+  plan,
+  guestById,
+  mode,
+}: {
+  table: TableDef;
+  plan: Plan;
+  guestById: Map<string, Guest>;
+  mode: PrintMode;
+}) {
+  const guestAt = (i: number) => {
+    const gid = plan.assignments[`${table.id}:${i}`];
+    return gid ? guestById.get(gid) : undefined;
+  };
+  if (table.shape === "round") {
+    const size = 316;
+    const radius = table.seats <= 8 ? 116 : table.seats <= 10 ? 123 : 128;
+    const seatWidth = table.seats <= 8 ? 80 : table.seats <= 10 ? 70 : 60;
+    return (
+      <div className="print-round-wrap" style={{ width: size, height: size }}>
+        <div className="print-round-center">
+          <div className="print-round-name">{table.name}</div>
+          {mode !== "guest" && (
+            <div className="print-round-sub">
+              {table.seats}名・{ZONE_LABEL[table.zone]}
+            </div>
+          )}
+        </div>
+        {Array.from({ length: table.seats }, (_, i) => {
+          const angle = (2 * Math.PI * i) / table.seats - Math.PI / 2;
+          const x = size / 2 + radius * Math.cos(angle);
+          const y = size / 2 + radius * Math.sin(angle);
+          return (
+            <div
+              key={i}
+              style={{
+                position: "absolute",
+                left: x,
+                top: y,
+                transform: "translate(-50%, -50%)",
+              }}
+            >
+              <PrintSeat guest={guestAt(i)} mode={mode} width={seatWidth} />
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+  const half = Math.ceil(table.seats / 2);
+  const row = (indexes: number[]) => (
+    <div className="print-long-row">
+      {indexes.map((i) => (
+        <PrintSeat key={i} guest={guestAt(i)} mode={mode} width={84} />
+      ))}
+    </div>
+  );
+  return (
+    <div className="print-long-wrap">
+      {row(Array.from({ length: half }, (_, i) => i))}
+      <div className="print-long-bar">
+        {table.name}
+        {mode !== "guest" ? `（${table.seats}名・${ZONE_LABEL[table.zone]}）` : ""}
+      </div>
+      {row(
+        Array.from({ length: table.seats - half }, (_, i) => half + i),
+      )}
+    </div>
+  );
+}
+
 export default function App() {
   const [data, setData] = useState<AppData>(() => loadData() ?? seedData());
   const [autoWarnings, setAutoWarnings] = useState<string[]>([]);
   const [saveError, setSaveError] = useState(false);
   const [tabNotice, setTabNotice] = useState(false);
   const [printMode, setPrintMode] = useState<PrintMode>("prep");
+  const [printFormat, setPrintFormat] = useState<PrintFormat>("layout");
 
   useEffect(() => {
     setSaveError(!saveData(data));
@@ -280,6 +396,8 @@ export default function App() {
                 warnings={warnings}
                 printMode={printMode}
                 onPrintModeChange={setPrintMode}
+                printFormat={printFormat}
+                onPrintFormatChange={setPrintFormat}
                 onPlanChange={(p) => {
                   setAutoWarnings([]);
                   updatePlan(p);
@@ -313,7 +431,22 @@ export default function App() {
               ? `（${plan.name}・${PRINT_MODE_LABEL[printMode]}）`
               : ""}
           </Heading>
-          {data.tables.map((table) => {
+          {printFormat === "layout" && (
+            <div className="print-layout-grid">
+              {data.tables.map((table) => (
+                <div key={table.id} className="print-layout-cell">
+                  <PrintTableLayout
+                    table={table}
+                    plan={plan}
+                    guestById={guestById}
+                    mode={printMode}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+          {printFormat === "list" &&
+            data.tables.map((table) => {
             const seated = Array.from({ length: table.seats }, (_, i) => {
               const gid = plan.assignments[`${table.id}:${i}`];
               return gid ? guestById.get(gid) : undefined;
