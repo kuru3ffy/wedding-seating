@@ -92,6 +92,7 @@ function Seat({
   guest,
   fixed,
   reason,
+  width,
   onToggleFixed,
   onRemove,
 }: {
@@ -100,6 +101,7 @@ function Seat({
   guest: Guest | undefined;
   fixed: boolean;
   reason?: string;
+  width?: number;
   onToggleFixed: () => void;
   onRemove: () => void;
 }) {
@@ -113,6 +115,7 @@ function Seat({
     <div
       ref={setNodeRef}
       className={`seat ${isOver ? "seat-over" : ""} ${guest ? "seat-filled" : ""} ${fixed && guest ? "seat-fixed" : ""}`}
+      style={width ? { width } : undefined}
       title={reason ? `配置理由: ${reason}` : undefined}
     >
       {guest ? (
@@ -170,8 +173,10 @@ function RoundTable({
   table,
   ...rest
 }: { table: TableDef } & TableViewProps) {
-  const size = 300;
-  const radius = 118;
+  const size = 316;
+  const radius = 126;
+  // 席数が多いほど名札を細くして、隣同士が重ならないようにする
+  const seatWidth = table.seats <= 8 ? 84 : table.seats <= 10 ? 74 : 60;
   return (
     <div className="round-table-wrap" style={{ width: size, height: size }}>
       <div className="round-table-center">
@@ -197,6 +202,7 @@ function RoundTable({
               index={i}
               guest={gid ? rest.guestById.get(gid) : undefined}
               fixed={!!rest.plan.fixed[sid]}
+              width={seatWidth}
               reason={gid ? rest.plan.reasons[gid] : undefined}
               onToggleFixed={() => rest.onToggleFixed(sid)}
               onRemove={() => rest.onRemove(sid)}
