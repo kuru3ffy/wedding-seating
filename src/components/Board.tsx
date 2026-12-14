@@ -58,20 +58,27 @@ function GuestChip({
 
 function DraggableGuest({
   guest,
+  disabled = false,
   children,
 }: {
   guest: Guest;
+  disabled?: boolean;
   children: ReactNode;
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `guest:${guest.id}`,
+    disabled,
   });
   return (
     <div
       ref={setNodeRef}
-      {...listeners}
+      {...(disabled ? {} : listeners)}
       {...attributes}
-      style={{ opacity: isDragging ? 0.4 : 1, touchAction: "none", cursor: "grab" }}
+      style={{
+        opacity: isDragging ? 0.4 : 1,
+        touchAction: "none",
+        cursor: disabled ? "default" : "grab",
+      }}
     >
       {children}
     </div>
@@ -96,7 +103,11 @@ function Seat({
   onRemove: () => void;
 }) {
   const sid = seatId(table.id, index);
-  const { setNodeRef, isOver } = useDroppable({ id: `seat:${sid}` });
+  // 固定席（着席中）にはドロップできない
+  const { setNodeRef, isOver } = useDroppable({
+    id: `seat:${sid}`,
+    disabled: fixed && !!guest,
+  });
   return (
     <div
       ref={setNodeRef}
@@ -104,7 +115,7 @@ function Seat({
       title={reason ? `配置理由: ${reason}` : undefined}
     >
       {guest ? (
-        <DraggableGuest guest={guest}>
+        <DraggableGuest guest={guest} disabled={fixed}>
           <Flex align="center" gap="1" justify="center">
             <Text size="1" weight="bold" className="seat-name">
               {guest.name}
@@ -239,6 +250,9 @@ export default function Board({
     if (!overId.startsWith("seat:")) return;
     const toSeat = overId.replace("seat:", "");
     if (fromSeat === toSeat) return;
+    // 固定席のゲストは動かせず、固定席（着席中）への入れ替えもしない
+    if (fromSeat && plan.fixed[fromSeat]) return;
+    if (plan.fixed[toSeat] && assignments[toSeat]) return;
     const occupant = assignments[toSeat];
     if (fromSeat) delete assignments[fromSeat];
     if (occupant && occupant !== guestId) {
@@ -268,36 +282,34 @@ export default function Board({
   };
 
   const addTable = () => {
+    // 既存の卓名と重ならない名前を付ける（A卓、B卓、…、Z卓、AA卓、…）
+    const used = new Set(tables.map((t) => t.name));
+    let name = "";
+    for (let n = 0; ; n++) {
+      let label = "";
+      let x = n;
+      do {
+        label = String.fromCharCode(65 + (x % 26)) + label;
+        x = Math.floor(x / 26) - 1;
+      } while (x >= 0);
+      name = `${label}卓`;
+      if (!used.has(name)) break;
+    }
     const t: TableDef = {
       id: uid(),
-      name: `${String.fromCharCode(65 + tables.length)}卓`,
+      name,
       shape: "round",
       seats: 8,
       zone: "middle",
     };
     onTablesChange([...tables, t]);
   };
+  // 卓の削除・席数減少で溢れた割当の掃除は App 側（全配置案）で行う
   const updateTable = (t: TableDef) => {
     onTablesChange(tables.map((x) => (x.id === t.id ? t : x)));
-    // 席数が減ったら範囲外の割当を掃除
-    const assignments = { ...plan.assignments };
-    let changed = false;
-    for (const sid of Object.keys(assignments)) {
-      const [tid, idx] = sid.split(":");
-      if (tid === t.id && Number(idx) >= t.seats) {
-        delete assignments[sid];
-        changed = true;
-      }
-    }
-    if (changed) onPlanChange({ ...plan, assignments });
   };
   const deleteTable = (id: string) => {
     onTablesChange(tables.filter((t) => t.id !== id));
-    const assignments = { ...plan.assignments };
-    for (const sid of Object.keys(assignments)) {
-      if (sid.startsWith(id + ":")) delete assignments[sid];
-    }
-    onPlanChange({ ...plan, assignments });
   };
 
   return (
@@ -507,7 +519,7 @@ export default function Board({
       </DndContext>
 
       <Text size="1" color="gray" mt="3" as="div">
-        席の 📍 で固定すると自動配置でも動きません。席にカーソルを合わせると自動配置の理由が見られます。
+        席の 📍 で固定すると、自動配置でもドラッグでも動かせなくなります。席にカーソルを合わせると自動配置の理由が見られます。
       </Text>
     </Box>
   );

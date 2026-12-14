@@ -21,16 +21,23 @@ export default function RulesPanel({ guests, rules, onChange }: Props) {
   const [a, setA] = useState("");
   const [b, setB] = useState("");
   const [kind, setKind] = useState<PairRule["kind"]>("recommend");
+  const [error, setError] = useState("");
   const guestById = new Map(guests.map((g) => [g.id, g]));
 
   const add = () => {
     if (!a || !b || a === b) return;
-    const dup = rules.some(
-      (r) =>
-        r.kind === kind &&
-        ((r.a === a && r.b === b) || (r.a === b && r.b === a)),
+    const samePair = rules.find(
+      (r) => (r.a === a && r.b === b) || (r.a === b && r.b === a),
     );
-    if (dup) return;
+    if (samePair) {
+      setError(
+        samePair.kind === kind
+          ? "このペアのルールはすでに登録されています。"
+          : `このペアにはすでに${samePair.kind === "recommend" ? "推奨" : "NG"}ルールがあります。先にそちらを削除してください。`,
+      );
+      return;
+    }
+    setError("");
     onChange([...rules, { id: uid(), a, b, kind }]);
   };
 
@@ -91,6 +98,11 @@ export default function RulesPanel({ guests, rules, onChange }: Props) {
             ルール追加
           </Button>
         </Flex>
+        {error && (
+          <Text size="2" color="red" as="div" mt="2">
+            ⚠ {error}
+          </Text>
+        )}
       </Card>
 
       <Flex direction="column" gap="2">

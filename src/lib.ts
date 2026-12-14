@@ -4,7 +4,7 @@ import { seatId } from "./types";
 export const uid = () =>
   Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
 
-const STORAGE_KEY = "wedding-seating-v1";
+export const STORAGE_KEY = "wedding-seating-v1";
 
 export function loadData(): AppData | null {
   try {
@@ -18,11 +18,16 @@ export function loadData(): AppData | null {
   }
 }
 
-export function saveData(data: AppData) {
+/** 保存できたら true。容量超過・プライベートモード等では false */
+export function saveData(data: AppData): boolean {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    const raw = JSON.stringify(data);
+    if (localStorage.getItem(STORAGE_KEY) !== raw) {
+      localStorage.setItem(STORAGE_KEY, raw);
+    }
+    return true;
   } catch {
-    // 保存に失敗してもアプリは継続する
+    return false;
   }
 }
 
@@ -98,11 +103,32 @@ export interface AutoAssignResult {
   unseated: string[];
 }
 
+/** 隣・対面になる席のインデックス一覧 */
+function adjacentSeatIndexes(table: TableDef, index: number): number[] {
+  const n = table.seats;
+  if (table.shape === "round") {
+    return [(index + 1) % n, (index - 1 + n) % n];
+  }
+  const topCount = Math.ceil(n / 2);
+  const out: number[] = [];
+  if (index < topCount) {
+    if (index > 0) out.push(index - 1);
+    if (index < topCount - 1) out.push(index + 1);
+    if (index + topCount < n) out.push(index + topCount); // 対面
+  } else {
+    if (index > topCount) out.push(index - 1);
+    if (index < n - 1) out.push(index + 1);
+    out.push(index - topCount); // 対面
+  }
+  return out;
+}
+
 /**
  * 貪欲な自動配置。
  * - 対象は出席・仮出席のゲスト
  * - 固定席は動かさない
- * - スコア: 共通タグ×2、推奨ルール+6、親族タグは後方ゾーン+3、NGルールは強く回避
+ * - スコア: 共通タグ×2、推奨ルール+6（隣・対面ならさらに+3）、
+ *   親族タグは後方ゾーン+3、スピーチは前方ゾーン+3、NGルールは強く回避
  */
 export function autoAssign(
   guests: Guest[],
@@ -193,6 +219,25 @@ export function autoAssign(
           score += 3;
           why.push("親族のため後方の卓を優先");
         }
+        if (guest.speech && table.zone === "front") {
+          score += 3;
+          why.push("スピーチのため前方の卓を優先");
+        }
+        for (const j of adjacentSeatIndexes(table, i)) {
+          const nid = assignments[seatId(table.id, j)];
+          if (!nid) continue;
+          const isRecommend = rules.some(
+            (r) =>
+              r.kind === "recommend" &&
+              ((r.a === guest.id && r.b === nid) ||
+                (r.b === guest.id && r.a === nid)),
+          );
+          if (isRecommend) {
+            score += 3;
+            const mate = guestById.get(nid);
+            if (mate) why.push(`${mate.name}さんの隣・対面の席`);
+          }
+        }
         // ばらけすぎ防止の微加点（同卓に人がいる席を優先）
         score += mates.length * 0.1;
 
@@ -241,7 +286,7 @@ export function autoAssign(
   return { assignments, reasons, warnings, unseated };
 }
 
-/** 配置済みゲストについて、現在の配置に対するNG警告を返す */
+/** 配置済みゲストについて、現在の配置に対する警告（NG・欠席者の配置）を返す */
 export function currentWarnings(
   guests: Guest[],
   tables: TableDef[],
@@ -254,6 +299,15 @@ export function currentWarnings(
     tableOfGuest.set(gid, sid.split(":")[0]);
   }
   const warnings: string[] = [];
+  for (const [sid, gid] of Object.entries(plan.assignments)) {
+    const g = guestById.get(gid);
+    if (g && g.attendance === "no") {
+      const table = tables.find((t) => t.id === sid.split(":")[0]);
+      warnings.push(
+        `欠席の${g.name}さんが${table ? table.name : "席"}に配置されています`,
+      );
+    }
+  }
   for (const rule of rules) {
     if (rule.kind !== "ng") continue;
     const ta = tableOfGuest.get(rule.a);
@@ -273,6 +327,21 @@ export function currentWarnings(
 }
 
 /* ---------- CSV ---------- */
+
+/**
+ * CSVファイルをテキストとして読む。
+ * UTF-8 として読めない場合は Shift_JIS（Excelの既定保存形式）として読み直す。
+ */
+export async function readCsvText(file: File): Promise<string> {
+  const buf = await file.arrayBuffer();
+  try {
+    return new TextDecoder("utf-8", { fatal: true })
+      .decode(buf)
+      .replace(/^\uFEFF/, "");
+  } catch {
+    return new TextDecoder("shift_jis").decode(buf).replace(/^\uFEFF/, "");
+  }
+}
 
 function csvEscape(v: string): string {
   if (/[",\n]/.test(v)) return `"${v.replace(/"/g, '""')}"`;

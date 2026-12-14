@@ -14,7 +14,7 @@ import {
 } from "@radix-ui/themes";
 import type { Guest } from "../types";
 import { ATTENDANCE_LABEL, SIDE_LABEL } from "../types";
-import { csvToGuests, guestsToCsv, uid } from "../lib";
+import { csvToGuests, guestsToCsv, readCsvText, uid } from "../lib";
 
 interface Props {
   guests: Guest[];
@@ -38,6 +38,7 @@ export default function GuestPanel({ guests, onChange, assignedIds }: Props) {
   const [editing, setEditing] = useState<Guest | null>(null);
   const [tagText, setTagText] = useState("");
   const [filter, setFilter] = useState("");
+  const [importMsg, setImportMsg] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
   const visible = guests.filter(
@@ -88,9 +89,27 @@ export default function GuestPanel({ guests, onChange, assignedIds }: Props) {
     URL.revokeObjectURL(url);
   };
   const importCsv = (file: File) => {
-    file.text().then((text) => {
+    readCsvText(file).then((text) => {
       const imported = csvToGuests(text);
-      if (imported.length > 0) onChange([...guests, ...imported]);
+      // 名前＋よみがなが既存（または取込内）と重なる人はスキップする
+      const key = (g: Guest) => `${g.name}\n${g.kana}`;
+      const seen = new Set(guests.map(key));
+      const fresh: Guest[] = [];
+      let skipped = 0;
+      for (const g of imported) {
+        if (seen.has(key(g))) {
+          skipped++;
+        } else {
+          seen.add(key(g));
+          fresh.push(g);
+        }
+      }
+      if (fresh.length > 0) onChange([...guests, ...fresh]);
+      setImportMsg(
+        imported.length === 0
+          ? "取り込める行がありませんでした。"
+          : `${fresh.length}人を取り込みました${skipped > 0 ? `（重複 ${skipped}人をスキップ）` : ""}。`,
+      );
     });
   };
 
@@ -127,6 +146,12 @@ export default function GuestPanel({ guests, onChange, assignedIds }: Props) {
           />
         </Flex>
       </Flex>
+
+      {importMsg && (
+        <Text size="2" color="gray" as="div" mb="2">
+          {importMsg}
+        </Text>
+      )}
 
       <TextField.Root
         placeholder="名前・タグで検索"

@@ -9,9 +9,10 @@ import {
   Tabs,
   Text,
 } from "@radix-ui/themes";
-import type { AppData, Plan } from "./types";
+import type { AppData, Guest, Plan, TableDef } from "./types";
 import { ZONE_LABEL } from "./types";
 import {
+  STORAGE_KEY,
   autoAssign,
   currentWarnings,
   loadData,
@@ -26,10 +27,27 @@ import RulesPanel from "./components/RulesPanel";
 export default function App() {
   const [data, setData] = useState<AppData>(() => loadData() ?? seedData());
   const [autoWarnings, setAutoWarnings] = useState<string[]>([]);
+  const [saveError, setSaveError] = useState(false);
+  const [tabNotice, setTabNotice] = useState(false);
 
   useEffect(() => {
-    saveData(data);
+    setSaveError(!saveData(data));
   }, [data]);
+
+  // 別のタブで変更されたら読み直す（後勝ち上書きの防止）
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== STORAGE_KEY || !e.newValue) return;
+      const loaded = loadData();
+      if (loaded) {
+        setData(loaded);
+        setAutoWarnings([]);
+        setTabNotice(true);
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   const plan =
     data.plans.find((p) => p.id === data.activePlanId) ?? data.plans[0];
@@ -51,7 +69,65 @@ export default function App() {
     }));
   };
 
+  /** ゲスト変更時、削除されたゲストの配置・理由・ルールを掃除する */
+  const handleGuestsChange = (guests: Guest[]) => {
+    setData((d) => {
+      const alive = new Set(guests.map((g) => g.id));
+      const plans = d.plans.map((p) => ({
+        ...p,
+        assignments: Object.fromEntries(
+          Object.entries(p.assignments).filter(([, gid]) => alive.has(gid)),
+        ),
+        reasons: Object.fromEntries(
+          Object.entries(p.reasons).filter(([gid]) => alive.has(gid)),
+        ),
+      }));
+      const rules = d.rules.filter((r) => alive.has(r.a) && alive.has(r.b));
+      return { ...d, guests, plans, rules };
+    });
+  };
+
+  /** 卓変更時、消えた卓・範囲外の席への割当を全配置案から掃除する */
+  const handleTablesChange = (tables: TableDef[]) => {
+    setData((d) => {
+      const seatsOf = new Map(tables.map((t) => [t.id, t.seats]));
+      const validSeat = (sid: string) => {
+        const [tid, idx] = sid.split(":");
+        const seats = seatsOf.get(tid);
+        return seats !== undefined && Number(idx) < seats;
+      };
+      const plans = d.plans.map((p) => {
+        const assignments = Object.fromEntries(
+          Object.entries(p.assignments).filter(([sid]) => validSeat(sid)),
+        );
+        const seated = new Set(Object.values(assignments));
+        return {
+          ...p,
+          assignments,
+          fixed: Object.fromEntries(
+            Object.entries(p.fixed).filter(([sid]) => validSeat(sid)),
+          ),
+          reasons: Object.fromEntries(
+            Object.entries(p.reasons).filter(([gid]) => seated.has(gid)),
+          ),
+        };
+      });
+      return { ...d, tables, plans };
+    });
+  };
+
   const handleAutoAssign = () => {
+    const hasManual = Object.entries(plan.assignments).some(
+      ([sid]) => !plan.fixed[sid],
+    );
+    if (
+      hasManual &&
+      !window.confirm(
+        "固定していない席はすべて再配置されます。手直しした配置も上書きされますが、よろしいですか？",
+      )
+    ) {
+      return;
+    }
     const result = autoAssign(data.guests, data.tables, data.rules, plan);
     updatePlan({
       ...plan,
@@ -101,6 +177,31 @@ export default function App() {
             結婚式席次表シミュレーター ― タグと人間関係で自動配置、ドラッグで手直し
           </Text>
         </header>
+
+        {saveError && (
+          <Box className="no-print warning-card" p="3" mb="3">
+            <Text size="2" color="red">
+              ⚠ ブラウザに保存できていません（容量超過やプライベートモードの可能性があります）。このまま閉じると変更が消えます。
+            </Text>
+          </Box>
+        )}
+        {tabNotice && (
+          <Flex
+            className="no-print warning-card"
+            p="3"
+            mb="3"
+            justify="between"
+            align="center"
+            gap="2"
+          >
+            <Text size="2">
+              別のタブで変更されたため、最新の内容を読み直しました。
+            </Text>
+            <Button size="1" variant="soft" onClick={() => setTabNotice(false)}>
+              閉じる
+            </Button>
+          </Flex>
+        )}
 
         <Flex
           gap="2"
@@ -165,7 +266,7 @@ export default function App() {
                   setAutoWarnings([]);
                   updatePlan(p);
                 }}
-                onTablesChange={(tables) => setData((d) => ({ ...d, tables }))}
+                onTablesChange={handleTablesChange}
                 onAutoAssign={handleAutoAssign}
               />
             </Tabs.Content>
@@ -173,7 +274,7 @@ export default function App() {
               <GuestPanel
                 guests={data.guests}
                 assignedIds={assignedIds}
-                onChange={(guests) => setData((d) => ({ ...d, guests }))}
+                onChange={handleGuestsChange}
               />
             </Tabs.Content>
             <Tabs.Content value="rules">
