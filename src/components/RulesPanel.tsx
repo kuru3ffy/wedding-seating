@@ -100,7 +100,7 @@ export default function RulesPanel({ guests, rules, onChange }: Props) {
         </Flex>
         {error && (
           <Text size="2" color="red" as="div" mt="2">
-            ⚠ {error}
+            {error}
           </Text>
         )}
       </Card>

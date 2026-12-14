@@ -16,7 +16,6 @@ import {
   Button,
   Card,
   Flex,
-  IconButton,
   Select,
   Text,
 } from "@radix-ui/themes";
@@ -50,8 +49,10 @@ function GuestChip({
       }}
     >
       <span>{guest.name}</span>
-      {guest.speech && <span title="スピーチ依頼">🎤</span>}
-      {guest.allergy && <span title={`アレルギー: ${guest.allergy}`}>⚠️</span>}
+      {guest.speech && <span className="chip-note">スピーチ</span>}
+      {guest.allergy && (
+        <span className="chip-note">アレルギー: {guest.allergy}</span>
+      )}
     </Box>
   );
 }
@@ -111,7 +112,7 @@ function Seat({
   return (
     <div
       ref={setNodeRef}
-      className={`seat ${isOver ? "seat-over" : ""} ${guest ? "seat-filled" : ""}`}
+      className={`seat ${isOver ? "seat-over" : ""} ${guest ? "seat-filled" : ""} ${fixed && guest ? "seat-fixed" : ""}`}
       title={reason ? `配置理由: ${reason}` : undefined}
     >
       {guest ? (
@@ -128,7 +129,7 @@ function Seat({
                 onToggleFixed();
               }}
             >
-              {fixed ? "📌" : "📍"}
+              {fixed ? "解除" : "固定"}
             </button>
             {!fixed && (
               <button
@@ -145,7 +146,7 @@ function Seat({
           </Flex>
           {guest.allergy && (
             <Text size="1" color="red" align="center" as="div">
-              ⚠ {guest.allergy}
+              アレルギー: {guest.allergy}
             </Text>
           )}
         </DraggableGuest>
@@ -174,7 +175,7 @@ function RoundTable({
   return (
     <div className="round-table-wrap" style={{ width: size, height: size }}>
       <div className="round-table-center">
-        <Text weight="bold">{table.name}</Text>
+        <span className="table-name">{table.name}</span>
         <Text size="1" color="gray">
           {table.seats}名・{ZONE_LABEL[table.zone]}
         </Text>
@@ -320,7 +321,7 @@ export default function Board({
         </Text>
         <Flex gap="2" wrap="wrap">
           <Button size="2" onClick={onAutoAssign}>
-            ✨ 自動配置
+            自動配置
           </Button>
           <Button size="2" variant="soft" onClick={addTable}>
             ＋ 卓を追加
@@ -331,7 +332,7 @@ export default function Board({
             color="gray"
             onClick={() => window.print()}
           >
-            🖨 印刷 / PDF
+            印刷 / PDF
           </Button>
         </Flex>
       </Flex>
@@ -341,7 +342,7 @@ export default function Board({
           <Flex direction="column" gap="1">
             {warnings.map((w, i) => (
               <Text key={i} size="2" color="red">
-                ⚠ {w}
+                {w}
               </Text>
             ))}
           </Flex>
@@ -424,15 +425,14 @@ export default function Board({
                     </Select.Content>
                   </Select.Root>
                 </Flex>
-                <IconButton
+                <Button
                   size="1"
                   variant="ghost"
                   color="red"
-                  title="卓を削除"
                   onClick={() => deleteTable(table.id)}
                 >
-                  🗑
-                </IconButton>
+                  卓を削除
+                </Button>
               </Flex>
 
               {table.shape === "round" ? (
@@ -468,7 +468,8 @@ export default function Board({
                   </Flex>
                   <Box className="long-table-bar">
                     <Text size="1" align="center" as="div">
-                      {table.name}（{ZONE_LABEL[table.zone]}）
+                      <span className="table-name">{table.name}</span>（
+                      {ZONE_LABEL[table.zone]}）
                     </Text>
                   </Box>
                   <Flex gap="1" wrap="wrap" justify="center" mt="1">
@@ -519,7 +520,7 @@ export default function Board({
       </DndContext>
 
       <Text size="1" color="gray" mt="3" as="div">
-        席の 📍 で固定すると、自動配置でもドラッグでも動かせなくなります。席にカーソルを合わせると自動配置の理由が見られます。
+        席の「固定」を押すと、自動配置でもドラッグでも動かせなくなります。席にカーソルを合わせると自動配置の理由が見られます。
       </Text>
     </Box>
   );

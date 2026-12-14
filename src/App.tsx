@@ -170,18 +170,19 @@ export default function App() {
     <Box className="app-shell">
       <Container size="4" p="4">
         <header className="app-header no-print">
-          <Heading size="7" className="app-title">
-            Wedding Seating
-          </Heading>
-          <Text size="2" color="gray">
-            結婚式席次表シミュレーター ― タグと人間関係で自動配置、ドラッグで手直し
+          <Flex align="baseline" gap="3" wrap="wrap">
+            <Heading className="app-title">席次表</Heading>
+            <span className="app-title-en">seating chart</span>
+          </Flex>
+          <Text size="2" color="gray" as="div" mt="1">
+            タグと人間関係で自動配置。あとはドラッグで手直し。
           </Text>
         </header>
 
         {saveError && (
           <Box className="no-print warning-card" p="3" mb="3">
             <Text size="2" color="red">
-              ⚠ ブラウザに保存できていません（容量超過やプライベートモードの可能性があります）。このまま閉じると変更が消えます。
+              ブラウザに保存できていません（容量超過やプライベートモードの可能性があります）。このまま閉じると変更が消えます。
             </Text>
           </Box>
         )}

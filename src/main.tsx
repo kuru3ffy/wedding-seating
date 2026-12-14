@@ -7,7 +7,7 @@ import App from "./App.tsx";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <Theme accentColor="gold" grayColor="sand" radius="large" scaling="100%">
+    <Theme accentColor="ruby" grayColor="mauve" radius="small" scaling="100%">
       <App />
     </Theme>
   </StrictMode>,

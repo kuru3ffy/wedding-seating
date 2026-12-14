@@ -1,79 +1,114 @@
-@import url("https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Shippori+Mincho:wght@500;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,500&family=Shippori+Mincho:wght@500;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap");
 
+/*
+ * デザイン方針: 結婚式の招待状・席次表の組版を、作業ツールに持ち込む。
+ * 紙・墨・紅の3色と罫線で構成し、影と大きな角丸は使わない。
+ */
 :root {
-  --ivory: #faf6ef;
-  --ink: #2e2a26;
-  --gold-line: #c9a86a;
+  --paper: #fcfbf8;
+  --sheet: #ffffff;
+  --ink: #26221f;
+  --beni: #b03a48;
+  --sakura: #f6e8e4;
+  --hairline: #ddd3cc;
+  --gray-text: #8a7f78;
 }
 
 body {
   margin: 0;
-  background: var(--ivory);
+  background: var(--paper);
   color: var(--ink);
-  font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans",
-    "Noto Sans JP", sans-serif;
+  font-family: "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN",
+    "Hiragino Sans", sans-serif;
 }
 
 .app-shell {
   min-height: 100vh;
-  background:
-    radial-gradient(ellipse 80% 40% at 50% -10%, rgba(201, 168, 106, 0.14), transparent),
-    var(--ivory);
+  background: var(--paper);
 }
 
+/* 見出し: 左揃えの題字＋二重罫（招待状の体裁） */
 .app-header {
-  text-align: center;
-  padding: 28px 0 18px;
-  border-bottom: 1px solid var(--gold-line);
-  margin-bottom: 20px;
+  padding: 26px 0 14px;
+  border-bottom: 4px double var(--ink);
+  margin-bottom: 18px;
 }
 
 .app-title {
-  font-family: "Cormorant Garamond", "Shippori Mincho", serif !important;
-  letter-spacing: 0.12em;
-  font-weight: 600 !important;
+  font-family: "Shippori Mincho", serif !important;
+  font-size: clamp(34px, 8vw, 44px) !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.14em;
+  line-height: 1.1 !important;
 }
 
+.app-title-en {
+  font-family: "Cormorant Garamond", serif;
+  font-style: italic;
+  font-size: 20px;
+  color: var(--beni);
+}
+
+/* 配置案バー: カードにせず罫線で区切る */
 .plans-bar {
-  background: rgba(255, 255, 255, 0.65);
-  border: 1px solid #e7ddcb;
-  border-radius: 12px;
-  padding: 10px 14px;
+  border-bottom: 1px solid var(--hairline);
+  padding: 2px 0 14px;
+  margin-bottom: 16px;
 }
 
+/* カード全般: 影なし・細罫・小さな角丸（紙のシート） */
+.rt-Card {
+  box-shadow: none !important;
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  background: var(--sheet);
+}
+
+.rt-Badge {
+  border-radius: 2px;
+}
+
+.warning-card {
+  background: #fbf0ee !important;
+  border: 1px solid var(--hairline);
+  border-left: 3px solid var(--beni);
+  border-radius: 2px;
+}
+
+.pool-over {
+  outline: 1px dashed var(--beni);
+  outline-offset: -6px;
+}
+
+/* 未配置ゲスト: 名札 */
 .guest-chip {
-  background: #fff;
-  border: 1px solid #d8c9a3;
-  border-radius: 999px;
-  box-shadow: 0 1px 3px rgba(90, 74, 40, 0.15);
+  background: var(--sheet);
+  border: 1px solid var(--hairline);
+  border-left: 3px solid var(--beni);
+  border-radius: 2px;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   user-select: none;
   white-space: nowrap;
 }
 
-.table-card {
-  background: rgba(255, 255, 255, 0.8) !important;
+.chip-note {
+  font-size: 10px;
+  color: var(--beni);
+  border: 1px solid var(--beni);
+  border-radius: 2px;
+  padding: 0 3px;
+  line-height: 1.5;
 }
 
-.warning-card {
-  background: #fdf0ef !important;
-  border: 1px solid #e5b4b0;
-}
-
-.pool-over {
-  outline: 2px dashed var(--gold-line);
-  outline-offset: -6px;
-}
-
-/* 座席 */
+/* 座席: 名札 */
 .seat {
   width: 92px;
-  min-height: 40px;
-  border-radius: 10px;
-  border: 1px dashed #cbbd97;
-  background: rgba(255, 255, 255, 0.75);
+  min-height: 42px;
+  border-radius: 2px;
+  border: 1px dashed var(--hairline);
+  background: transparent;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -82,17 +117,21 @@ body {
   text-align: center;
 }
 .seat-filled {
-  border: 1px solid #b39b5e;
-  background: #fffdf6;
-  box-shadow: 0 1px 4px rgba(90, 74, 40, 0.18);
+  border: 1px solid #c9b8ae;
+  background: var(--sheet);
+}
+.seat-fixed {
+  border: 1px solid var(--beni);
+  background: var(--sakura);
 }
 .seat-over {
-  outline: 2px solid var(--gold-line);
+  outline: 2px solid var(--beni);
   outline-offset: 1px;
-  background: #fdf6e0;
+  background: var(--sakura);
 }
 .seat-name {
-  max-width: 62px;
+  font-family: "Shippori Mincho", serif;
+  max-width: 58px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -101,12 +140,17 @@ body {
   border: none;
   background: transparent;
   cursor: pointer;
-  font-size: 11px;
+  font-size: 10px;
   padding: 0 1px;
   line-height: 1;
+  color: var(--gray-text);
+  white-space: nowrap;
+}
+.seat-btn:hover {
+  color: var(--beni);
 }
 
-/* 円卓 */
+/* 円卓: 中央は紅の印 */
 .round-table-wrap {
   position: relative;
   margin: 4px auto;
@@ -116,17 +160,25 @@ body {
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: 118px;
-  height: 118px;
+  width: 104px;
+  height: 104px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #fffdf8, #f0e6cf);
-  border: 2px solid var(--gold-line);
+  background: var(--sheet);
+  border: 1px solid var(--beni);
+  box-shadow: inset 0 0 0 4px var(--sheet), inset 0 0 0 5px var(--beni);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
   z-index: 1;
+}
+.round-table-center .table-name {
+  font-family: "Shippori Mincho", serif;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--beni);
 }
 .seat-pos {
   position: absolute;
@@ -136,11 +188,17 @@ body {
 
 /* 長卓 */
 .long-table-bar {
-  background: linear-gradient(90deg, #f0e6cf, #e6d7b4);
-  border: 1px solid var(--gold-line);
-  border-radius: 8px;
+  background: var(--sakura);
+  border-top: 1px solid var(--beni);
+  border-bottom: 1px solid var(--beni);
   padding: 6px 0;
   margin: 2px 8px;
+}
+.long-table-bar .table-name {
+  font-family: "Shippori Mincho", serif;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--beni);
 }
 
 /* 印刷 */
