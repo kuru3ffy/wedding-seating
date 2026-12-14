@@ -241,6 +241,23 @@ export default function App() {
           >
             この案を削除
           </Button>
+          <Button
+            size="2"
+            variant="ghost"
+            color="red"
+            onClick={() => {
+              if (
+                window.confirm(
+                  "ゲスト・卓・ルール・配置案をすべて消して、サンプルデータの初期状態に戻します。よろしいですか？",
+                )
+              ) {
+                setData(seedData());
+                setAutoWarnings([]);
+              }
+            }}
+          >
+            初期状態に戻す
+          </Button>
           <Text size="2" color="gray">
             配置済み {assignedIds.size} / 出席予定{" "}
             {data.guests.filter((g) => g.attendance !== "no").length} 人

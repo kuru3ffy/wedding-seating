@@ -334,6 +334,27 @@ export default function Board({
             size="2"
             variant="soft"
             color="gray"
+            onClick={() => {
+              if (
+                window.confirm(
+                  "この配置案の座席をすべて空に戻します。ゲスト・卓・ルールは残ります。よろしいですか？",
+                )
+              ) {
+                onPlanChange({
+                  ...plan,
+                  assignments: {},
+                  fixed: {},
+                  reasons: {},
+                });
+              }
+            }}
+          >
+            配置をリセット
+          </Button>
+          <Button
+            size="2"
+            variant="soft"
+            color="gray"
             onClick={() => window.print()}
           >
             印刷 / PDF
