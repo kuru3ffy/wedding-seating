@@ -318,6 +318,28 @@ export default function Board({
   const deleteTable = (id: string) => {
     onTablesChange(tables.filter((t) => t.id !== id));
   };
+  const resetTable = (table: TableDef) => {
+    if (
+      !window.confirm(
+        `${table.name}の座席をすべて空に戻します。よろしいですか？`,
+      )
+    ) {
+      return;
+    }
+    const assignments = { ...plan.assignments };
+    const fixed = { ...plan.fixed };
+    const reasons = { ...plan.reasons };
+    for (const sid of Object.keys(assignments)) {
+      if (sid.startsWith(table.id + ":")) {
+        delete reasons[assignments[sid]];
+        delete assignments[sid];
+      }
+    }
+    for (const sid of Object.keys(fixed)) {
+      if (sid.startsWith(table.id + ":")) delete fixed[sid];
+    }
+    onPlanChange({ ...plan, assignments, fixed, reasons });
+  };
 
   return (
     <Box>
@@ -450,14 +472,24 @@ export default function Board({
                     </Select.Content>
                   </Select.Root>
                 </Flex>
-                <Button
-                  size="1"
-                  variant="ghost"
-                  color="red"
-                  onClick={() => deleteTable(table.id)}
-                >
-                  卓を削除
-                </Button>
+                <Flex gap="1">
+                  <Button
+                    size="1"
+                    variant="ghost"
+                    color="gray"
+                    onClick={() => resetTable(table)}
+                  >
+                    この卓をリセット
+                  </Button>
+                  <Button
+                    size="1"
+                    variant="ghost"
+                    color="red"
+                    onClick={() => deleteTable(table.id)}
+                  >
+                    卓を削除
+                  </Button>
+                </Flex>
               </Flex>
 
               {table.shape === "round" ? (
