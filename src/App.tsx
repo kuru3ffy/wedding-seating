@@ -170,7 +170,7 @@ export default function App() {
     <Box className="app-shell">
       <Container size="4" p="4">
         <header className="app-header no-print">
-          <Heading className="app-title">席次表</Heading>
+          <Heading className="app-title">席次シミュレーター</Heading>
           <Text size="2" color="gray" as="div" mt="1">
             タグと人間関係で自動配置。あとはドラッグで手直し。
           </Text>
