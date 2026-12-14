@@ -1,7 +1,8 @@
 import {
   DndContext,
   DragOverlay,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useDraggable,
   useDroppable,
   useSensor,
@@ -77,7 +78,7 @@ function DraggableGuest({
       {...attributes}
       style={{
         opacity: isDragging ? 0.4 : 1,
-        touchAction: "none",
+        touchAction: "pan-y",
         cursor: disabled ? "default" : "grab",
       }}
     >
@@ -225,7 +226,11 @@ export default function Board({
 }: Props) {
   const [activeGuest, setActiveGuest] = useState<Guest | null>(null);
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
+    // スマホは長押しでドラッグ開始（通常のスワイプはスクロールに使う）
+    useSensor(TouchSensor, {
+      activationConstraint: { delay: 180, tolerance: 6 },
+    }),
   );
   const guestById = new Map(guests.map((g) => [g.id, g]));
   const assignedIds = new Set(Object.values(plan.assignments));
