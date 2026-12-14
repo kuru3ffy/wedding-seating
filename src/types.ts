@@ -69,3 +69,15 @@ export const ZONE_LABEL: Record<Zone, string> = {
   middle: "中央",
   back: "後方",
 };
+
+/** 基本仕様の上限 */
+export const MAX_GUESTS = 200;
+export const MAX_TABLES = 30;
+
+/** 印刷・PDF出力の種類 */
+export type PrintMode = "prep" | "staff" | "guest";
+export const PRINT_MODE_LABEL: Record<PrintMode, string> = {
+  prep: "準備用",
+  staff: "スタッフ用",
+  guest: "ゲスト用",
+};

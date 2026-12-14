@@ -20,15 +20,17 @@ import {
   Select,
   Text,
 } from "@radix-ui/themes";
-import type { Guest, Plan, TableDef } from "../types";
-import { ZONE_LABEL, seatId } from "../types";
-import { uid } from "../lib";
+import type { Guest, Plan, PrintMode, TableDef } from "../types";
+import { MAX_TABLES, PRINT_MODE_LABEL, ZONE_LABEL, seatId } from "../types";
+import { seatsToCsv, uid } from "../lib";
 
 interface Props {
   guests: Guest[];
   tables: TableDef[];
   plan: Plan;
   warnings: string[];
+  printMode: PrintMode;
+  onPrintModeChange: (mode: PrintMode) => void;
   onPlanChange: (plan: Plan) => void;
   onTablesChange: (tables: TableDef[]) => void;
   onAutoAssign: () => void;
@@ -220,6 +222,8 @@ export default function Board({
   tables,
   plan,
   warnings,
+  printMode,
+  onPrintModeChange,
   onPlanChange,
   onTablesChange,
   onAutoAssign,
@@ -294,6 +298,10 @@ export default function Board({
   };
 
   const addTable = () => {
+    if (tables.length >= MAX_TABLES) {
+      window.alert(`卓は最大${MAX_TABLES}卓までです。`);
+      return;
+    }
     // 既存の卓名と重ならない名前を付ける（A卓、B卓、…、Z卓、AA卓、…）
     const used = new Set(tables.map((t) => t.name));
     let name = "";
@@ -378,6 +386,20 @@ export default function Board({
           >
             配置をリセット
           </Button>
+          <Select.Root
+            size="2"
+            value={printMode}
+            onValueChange={(v) => onPrintModeChange(v as PrintMode)}
+          >
+            <Select.Trigger aria-label="印刷の種類" />
+            <Select.Content>
+              {(Object.keys(PRINT_MODE_LABEL) as PrintMode[]).map((m) => (
+                <Select.Item key={m} value={m}>
+                  {PRINT_MODE_LABEL[m]}
+                </Select.Item>
+              ))}
+            </Select.Content>
+          </Select.Root>
           <Button
             size="2"
             variant="soft"
@@ -385,6 +407,28 @@ export default function Board({
             onClick={() => window.print()}
           >
             印刷 / PDF
+          </Button>
+          <Button
+            size="2"
+            variant="soft"
+            color="gray"
+            onClick={() => {
+              const csv = seatsToCsv(
+                { guests, tables, plans: [plan], activePlanId: plan.id, rules: [] },
+                plan,
+              );
+              const blob = new Blob(["\uFEFF" + csv], {
+                type: "text/csv;charset=utf-8",
+              });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = "seating.csv";
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+          >
+            座席CSV
           </Button>
         </Flex>
       </Flex>

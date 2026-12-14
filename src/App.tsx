@@ -9,8 +9,8 @@ import {
   Tabs,
   Text,
 } from "@radix-ui/themes";
-import type { AppData, Guest, Plan, TableDef } from "./types";
-import { ZONE_LABEL } from "./types";
+import type { AppData, Guest, Plan, PrintMode, TableDef } from "./types";
+import { ATTENDANCE_LABEL, PRINT_MODE_LABEL, ZONE_LABEL } from "./types";
 import {
   STORAGE_KEY,
   autoAssign,
@@ -29,6 +29,7 @@ export default function App() {
   const [autoWarnings, setAutoWarnings] = useState<string[]>([]);
   const [saveError, setSaveError] = useState(false);
   const [tabNotice, setTabNotice] = useState(false);
+  const [printMode, setPrintMode] = useState<PrintMode>("prep");
 
   useEffect(() => {
     setSaveError(!saveData(data));
@@ -277,6 +278,8 @@ export default function App() {
                 tables={data.tables}
                 plan={plan}
                 warnings={warnings}
+                printMode={printMode}
+                onPrintModeChange={setPrintMode}
                 onPlanChange={(p) => {
                   setAutoWarnings([]);
                   updatePlan(p);
@@ -302,32 +305,91 @@ export default function App() {
           </Tabs.Root>
         </Box>
 
-        {/* 印刷用レイアウト */}
+        {/* 印刷用レイアウト（準備用／スタッフ用／ゲスト用） */}
         <Box className="print-only">
           <Heading size="6" mb="2">
-            席次表（{plan.name}）
+            席次表
+            {printMode !== "guest"
+              ? `（${plan.name}・${PRINT_MODE_LABEL[printMode]}）`
+              : ""}
           </Heading>
-          {data.tables.map((table) => (
-            <Box key={table.id} mb="4" className="print-table">
-              <Text weight="bold" as="div">
-                {table.name}（{table.shape === "round" ? "円卓" : "長卓"}・
-                {ZONE_LABEL[table.zone]}）
-              </Text>
-              <ol>
-                {Array.from({ length: table.seats }, (_, i) => {
-                  const gid = plan.assignments[`${table.id}:${i}`];
-                  const g = gid ? guestById.get(gid) : undefined;
-                  return (
-                    <li key={i}>
-                      {g
-                        ? `${g.name}${g.allergy ? `（アレルギー: ${g.allergy}）` : ""}${g.speech ? "（スピーチ）" : ""}`
-                        : "（空席）"}
-                    </li>
-                  );
-                })}
-              </ol>
-            </Box>
-          ))}
+          {data.tables.map((table) => {
+            const seated = Array.from({ length: table.seats }, (_, i) => {
+              const gid = plan.assignments[`${table.id}:${i}`];
+              return gid ? guestById.get(gid) : undefined;
+            });
+            return (
+              <Box key={table.id} mb="4" className="print-table">
+                <Text weight="bold" as="div">
+                  {table.name}
+                  {printMode !== "guest"
+                    ? `（${table.shape === "round" ? "円卓" : "長卓"}・${ZONE_LABEL[table.zone]}）`
+                    : ""}
+                </Text>
+                <ol>
+                  {seated.map((g, i) => {
+                    if (!g) {
+                      return printMode === "guest" ? null : (
+                        <li key={i}>（空席）</li>
+                      );
+                    }
+                    if (printMode === "guest") {
+                      return <li key={i}>{g.name}</li>;
+                    }
+                    if (printMode === "staff") {
+                      return (
+                        <li key={i}>
+                          {g.name}
+                          {g.allergy ? (
+                            <strong>（アレルギー: {g.allergy}）</strong>
+                          ) : (
+                            ""
+                          )}
+                          {g.speech ? "（スピーチ）" : ""}
+                          {g.attendance !== "yes"
+                            ? `（${ATTENDANCE_LABEL[g.attendance]}）`
+                            : ""}
+                        </li>
+                      );
+                    }
+                    return (
+                      <li key={i}>
+                        {g.name}
+                        {g.tags.length > 0
+                          ? `（${g.tags.map((t) => `#${t}`).join(" ")}）`
+                          : ""}
+                        {g.allergy ? `（アレルギー: ${g.allergy}）` : ""}
+                        {g.speech ? "（スピーチ）" : ""}
+                        {g.memo ? `（${g.memo}）` : ""}
+                      </li>
+                    );
+                  })}
+                </ol>
+              </Box>
+            );
+          })}
+          {printMode !== "guest" &&
+            (() => {
+              const seatedIds = new Set(Object.values(plan.assignments));
+              const unseated = data.guests.filter(
+                (g) => !seatedIds.has(g.id) && g.attendance !== "no",
+              );
+              return unseated.length > 0 ? (
+                <Box mb="4" className="print-table">
+                  <Text weight="bold" as="div">
+                    未配置のゲスト（{unseated.length}人）
+                  </Text>
+                  <ol>
+                    {unseated.map((g) => (
+                      <li key={g.id}>
+                        {g.name}
+                        {g.allergy ? `（アレルギー: ${g.allergy}）` : ""}
+                      </li>
+                    ))}
+                  </ol>
+                </Box>
+              ) : null;
+            })()}
         </Box>
       </Container>
     </Box>

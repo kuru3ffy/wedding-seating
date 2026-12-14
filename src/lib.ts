@@ -438,3 +438,46 @@ export function csvToGuests(text: string): Guest[] {
   }
   return guests;
 }
+
+/** 座席情報CSV（卓・席番号・ゲスト情報）。未配置ゲストも末尾に含める */
+export function seatsToCsv(data: AppData, plan: Plan): string {
+  const guestById = new Map(data.guests.map((g) => [g.id, g]));
+  const header = "卓,席番号,名前,よみがな,側,タグ,出欠,アレルギー,スピーチ,メモ";
+  const esc = (v: string) =>
+    /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+  const sideLabel = (side: Guest["side"]) =>
+    side === "groom" ? "新郎" : side === "bride" ? "新婦" : "共通";
+  const attLabel = (a: Guest["attendance"]) =>
+    a === "yes" ? "出席" : a === "maybe" ? "仮出席" : "欠席";
+  const row = (table: string, seat: string, g: Guest) =>
+    [
+      table,
+      seat,
+      g.name,
+      g.kana,
+      sideLabel(g.side),
+      g.tags.join(" "),
+      attLabel(g.attendance),
+      g.allergy,
+      g.speech ? "○" : "",
+      g.memo,
+    ]
+      .map(esc)
+      .join(",");
+  const rows: string[] = [];
+  const seated = new Set<string>();
+  for (const table of data.tables) {
+    for (let i = 0; i < table.seats; i++) {
+      const gid = plan.assignments[seatId(table.id, i)];
+      const g = gid ? guestById.get(gid) : undefined;
+      if (g) {
+        seated.add(g.id);
+        rows.push(row(table.name, String(i + 1), g));
+      }
+    }
+  }
+  for (const g of data.guests) {
+    if (!seated.has(g.id)) rows.push(row("未配置", "", g));
+  }
+  return [header, ...rows].join("\n");
+}

@@ -12,7 +12,7 @@ import {
   TextField,
 } from "@radix-ui/themes";
 import type { Guest } from "../types";
-import { ATTENDANCE_LABEL, SIDE_LABEL } from "../types";
+import { ATTENDANCE_LABEL, MAX_GUESTS, SIDE_LABEL } from "../types";
 import { csvToGuests, guestsToCsv, readCsvText, uid } from "../lib";
 
 interface Props {
@@ -53,6 +53,10 @@ export default function GuestPanel({ guests, onChange, assignedIds }: Props) {
     setTagText(g.tags.join(" "));
   };
   const openNew = () => {
+    if (guests.length >= MAX_GUESTS) {
+      window.alert(`ゲストは最大${MAX_GUESTS}人までです。`);
+      return;
+    }
     setEditing(emptyGuest());
     setTagText("");
   };
@@ -103,11 +107,14 @@ export default function GuestPanel({ guests, onChange, assignedIds }: Props) {
           fresh.push(g);
         }
       }
-      if (fresh.length > 0) onChange([...guests, ...fresh]);
+      const room = Math.max(0, MAX_GUESTS - guests.length);
+      const accepted = fresh.slice(0, room);
+      const over = fresh.length - accepted.length;
+      if (accepted.length > 0) onChange([...guests, ...accepted]);
       setImportMsg(
         imported.length === 0
           ? "取り込める行がありませんでした。"
-          : `${fresh.length}人を取り込みました${skipped > 0 ? `（重複 ${skipped}人をスキップ）` : ""}。`,
+          : `${accepted.length}人を取り込みました${skipped > 0 ? `（重複 ${skipped}人をスキップ）` : ""}${over > 0 ? `（上限${MAX_GUESTS}人のため ${over}人を取り込めませんでした）` : ""}。`,
       );
     });
   };
