@@ -157,7 +157,8 @@ export default function App() {
   const [tabNotice, setTabNotice] = useState(false);
   const [printMode, setPrintMode] = useState<PrintMode>("prep");
   const [printFormat, setPrintFormat] = useState<PrintFormat>("layout");
-  const [tokenInput, setTokenInput] = useState(getToken());
+  const [tokenInput, setTokenInput] = useState("");
+  const [showTokenForm, setShowTokenForm] = useState(() => !getToken());
   const [authError, setAuthError] = useState(false);
 
   useEffect(() => {
@@ -338,35 +339,55 @@ export default function App() {
             wrap="wrap"
             mb="3"
           >
-            <Text size="2" weight="bold">
-              合言葉:
-            </Text>
-            <TextField.Root
-              size="2"
-              type="password"
-              placeholder="サーバー同期の合言葉"
-              value={tokenInput}
-              onChange={(e) => setTokenInput(e.target.value)}
-              style={{ minWidth: 200 }}
-            />
-            <Button
-              size="2"
-              variant="soft"
-              color="gray"
-              onClick={() => {
-                setToken(tokenInput.trim());
-                fetchRemoteData()
-                  .then((remote) => {
-                    setAuthError(false);
-                    if (remote) setData(remote);
-                  })
-                  .catch((e) => {
-                    if (e instanceof UnauthorizedError) setAuthError(true);
-                  });
-              }}
-            >
-              接続
-            </Button>
+            {showTokenForm || authError ? (
+              <>
+                <Text size="2" weight="bold">
+                  合言葉:
+                </Text>
+                <TextField.Root
+                  size="2"
+                  type="password"
+                  placeholder="サーバー同期の合言葉"
+                  value={tokenInput}
+                  onChange={(e) => setTokenInput(e.target.value)}
+                  style={{ minWidth: 200 }}
+                />
+                <Button
+                  size="2"
+                  variant="soft"
+                  color="gray"
+                  onClick={() => {
+                    setToken(tokenInput.trim());
+                    fetchRemoteData()
+                      .then((remote) => {
+                        setAuthError(false);
+                        setTokenInput("");
+                        setShowTokenForm(false);
+                        if (remote) setData(remote);
+                      })
+                      .catch((e) => {
+                        if (e instanceof UnauthorizedError) setAuthError(true);
+                      });
+                  }}
+                >
+                  接続
+                </Button>
+              </>
+            ) : (
+              <>
+                <Text size="2" color="gray">
+                  サーバーと同期中
+                </Text>
+                <Button
+                  size="2"
+                  variant="ghost"
+                  color="gray"
+                  onClick={() => setShowTokenForm(true)}
+                >
+                  合言葉を変更
+                </Button>
+              </>
+            )}
             {authError && (
               <Text size="2" color="red">
                 合言葉が違うため、サーバーと同期できていません。
