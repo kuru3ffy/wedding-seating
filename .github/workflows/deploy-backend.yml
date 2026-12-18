@@ -62,6 +62,7 @@ jobs:
             --min-instances 0 \
             --max-instances 1 \
             --memory 256Mi \
+            --set-env-vars "GOOGLE_CLIENT_ID=902905327014-pnrdukj06hou3kula5ro750gjgkc3rcj.apps.googleusercontent.com" \
             --set-secrets "DATABASE_URL=wedding-seating-database-url:latest,ACCESS_TOKEN=wedding-seating-access-token:latest"
 
       - name: Show service URL
