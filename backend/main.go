@@ -62,7 +62,7 @@ func main() {
 
 	token := os.Getenv("ACCESS_TOKEN")
 	if token == "" {
-		log.Println("WARNING: ACCESS_TOKEN is not set; API is unauthenticated (dev only)")
+		log.Println("passphrase API: ACCESS_TOKEN is not set; /api/projects returns 503")
 	}
 	s := &server{store: st, token: token, v2: v2}
 	if clientID := os.Getenv("GOOGLE_CLIENT_ID"); clientID != "" {
@@ -94,15 +94,19 @@ func main() {
 
 // requireToken は合言葉（アクセストークン）認証。
 // ACCESS_TOKEN が設定されている場合、Authorization: Bearer <token> を要求する。
+// ACCESS_TOKEN が空の場合は合言葉API自体を無効化し、503 を返す
+// （認証なしで開いてしまう事故を防ぐ。Googleログイン移行後の停止にも使う）。
 func (s *server) requireToken(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if s.token != "" {
-			got := r.Header.Get("Authorization")
-			want := "Bearer " + s.token
-			if subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 {
-				writeError(w, http.StatusUnauthorized, "unauthorized")
-				return
-			}
+		if s.token == "" {
+			writeError(w, http.StatusServiceUnavailable, "passphrase API is disabled")
+			return
+		}
+		got := r.Header.Get("Authorization")
+		want := "Bearer " + s.token
+		if subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 {
+			writeError(w, http.StatusUnauthorized, "unauthorized")
+			return
 		}
 		next(w, r)
 	}

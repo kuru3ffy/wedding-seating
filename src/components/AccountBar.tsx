@@ -22,6 +22,11 @@ interface Props {
   onCreateProject: (name: string) => void;
   onInvite: (email: string, role: "editor" | "viewer") => void;
   onRemoveMember: (email: string) => void;
+  /** 選択中プロジェクトが空で、合言葉データの引き継ぎが可能な状態か */
+  canMigrateLegacy: boolean;
+  /** ブラウザに合言葉トークンが保存されているか */
+  hasLegacyToken: boolean;
+  onMigrateLegacy: () => void;
 }
 
 /**
@@ -130,6 +135,25 @@ export default function AccountBar(props: Props) {
           ログアウト
         </Button>
       </Flex>
+
+      {props.canMigrateLegacy && (
+        <Flex gap="2" align="center" wrap="wrap" mt="2">
+          {props.hasLegacyToken ? (
+            <Button
+              size="2"
+              variant="soft"
+              color="gray"
+              onClick={props.onMigrateLegacy}
+            >
+              合言葉で保存したデータを引き継ぐ
+            </Button>
+          ) : (
+            <Text size="1" color="gray">
+              このプロジェクトはまだ空です。合言葉で保存したデータの引き継ぎには、合言葉を入力したブラウザで開いてください。
+            </Text>
+          )}
+        </Flex>
+      )}
 
       {props.activeProjectId && props.activeRole === "viewer" && (
         <Text size="2" color="red" as="div" mt="2">

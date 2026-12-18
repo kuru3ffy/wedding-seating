@@ -183,6 +183,8 @@ export default function App() {
   // 現在表示中のデータが属するプロジェクト。読み込み完了までは null にして
   // 別プロジェクトへ誤って保存しないようにする。
   const [dataProjectId, setDataProjectId] = useState<string | null>(null);
+  // 選択中プロジェクトのサーバー側データが空かどうか（合言葉データ引き継ぎ用）
+  const [projectEmpty, setProjectEmpty] = useState(false);
 
   const expireSession = () => {
     setIdToken("");
@@ -208,6 +210,7 @@ export default function App() {
     fetchProject(id)
       .then((proj) => {
         setActiveRole(proj.role);
+        setProjectEmpty(!proj.data || proj.data.guests.length === 0);
         setData(proj.data ?? seedData());
         setAutoWarnings([]);
         setDataProjectId(id);
@@ -267,6 +270,41 @@ export default function App() {
       .catch((e) => {
         if (e instanceof UnauthorizedError) expireSession();
         else window.alert("プロジェクトを作成できませんでした。");
+      });
+  };
+
+  // 合言葉同期で保存したデータを、選択中のプロジェクトへ引き継ぐ
+  const handleMigrateLegacy = () => {
+    if (!activeProjectId) return;
+    if (
+      !window.confirm(
+        "合言葉で保存したデータを、このプロジェクトへ引き継ぎます。よろしいですか？",
+      )
+    ) {
+      return;
+    }
+    fetchRemoteData()
+      .then((legacy) => {
+        if (!legacy) {
+          window.alert("合言葉で保存したデータが見つかりませんでした。");
+          return null;
+        }
+        return pushProjectData(activeProjectId, legacy).then(() => legacy);
+      })
+      .then((legacy) => {
+        if (!legacy) return;
+        setData(legacy);
+        setAutoWarnings([]);
+        setProjectEmpty(false);
+      })
+      .catch((e) => {
+        if (e instanceof UnauthorizedError) {
+          window.alert(
+            "合言葉が違うため引き継げませんでした。ログアウトして合言葉を確認してください。",
+          );
+        } else {
+          window.alert("引き継ぎに失敗しました。");
+        }
       });
   };
 
@@ -490,6 +528,14 @@ export default function App() {
             onCreateProject={handleCreateProject}
             onInvite={handleInvite}
             onRemoveMember={handleRemoveMember}
+            canMigrateLegacy={
+              projectEmpty &&
+              activeProjectId !== null &&
+              dataProjectId === activeProjectId &&
+              activeRole !== "viewer"
+            }
+            hasLegacyToken={Boolean(getToken())}
+            onMigrateLegacy={handleMigrateLegacy}
           />
         )}
 
