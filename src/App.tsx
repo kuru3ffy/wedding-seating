@@ -26,11 +26,24 @@ import {
 import {
   UnauthorizedError,
   apiEnabled,
+  createProject,
+  fetchMe,
+  fetchMembers,
+  fetchProject,
+  fetchProjects,
   fetchRemoteData,
+  getIdToken,
   getToken,
+  googleLoginEnabled,
+  inviteMember,
+  pushProjectData,
   pushRemoteData,
+  removeMember,
+  setIdToken,
   setToken,
 } from "./api";
+import type { Me, ProjectMember, ProjectRole, ProjectSummary } from "./api";
+import AccountBar from "./components/AccountBar";
 import GuestPanel from "./components/GuestPanel";
 import Board from "./components/Board";
 import RulesPanel from "./components/RulesPanel";
@@ -160,24 +173,156 @@ export default function App() {
   const [tokenInput, setTokenInput] = useState("");
   const [showTokenForm, setShowTokenForm] = useState(() => !getToken());
   const [authError, setAuthError] = useState(false);
+  // Google ログイン＋共同編集（v2）
+  const [me, setMe] = useState<Me | null>(null);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [activeRole, setActiveRole] = useState<ProjectRole | null>(null);
+  const [members, setMembers] = useState<ProjectMember[]>([]);
+  const [loginNotice, setLoginNotice] = useState("");
+  // 現在表示中のデータが属するプロジェクト。読み込み完了までは null にして
+  // 別プロジェクトへ誤って保存しないようにする。
+  const [dataProjectId, setDataProjectId] = useState<string | null>(null);
+
+  const expireSession = () => {
+    setIdToken("");
+    setMe(null);
+    setProjects([]);
+    setActiveProjectId(null);
+    setActiveRole(null);
+    setMembers([]);
+    setDataProjectId(null);
+    setLoginNotice("ログインの有効期限が切れました。再度ログインしてください。");
+  };
+
+  const refreshMembers = (projectId: string) => {
+    fetchMembers(projectId)
+      .then(setMembers)
+      .catch(() => setMembers([]));
+  };
+
+  const selectProject = (id: string) => {
+    setActiveProjectId(id);
+    setDataProjectId(null);
+    setMembers([]);
+    fetchProject(id)
+      .then((proj) => {
+        setActiveRole(proj.role);
+        setData(proj.data ?? seedData());
+        setAutoWarnings([]);
+        setDataProjectId(id);
+        if (proj.role === "owner") refreshMembers(id);
+      })
+      .catch((e) => {
+        if (e instanceof UnauthorizedError) expireSession();
+        else setSaveError(true);
+      });
+  };
+
+  const loadAccount = () => {
+    Promise.all([fetchMe(), fetchProjects()])
+      .then(([meData, projectList]) => {
+        setMe(meData);
+        setProjects(projectList);
+        setLoginNotice("");
+        if (projectList.length > 0) {
+          selectProject(projectList[0].id);
+        }
+      })
+      .catch((e) => {
+        if (e instanceof UnauthorizedError) expireSession();
+        else setSaveError(true);
+      });
+  };
+
+  const handleCredential = (idToken: string) => {
+    setIdToken(idToken);
+    loadAccount();
+  };
+
+  const handleLogout = () => {
+    setIdToken("");
+    setMe(null);
+    setProjects([]);
+    setActiveProjectId(null);
+    setActiveRole(null);
+    setMembers([]);
+    setDataProjectId(null);
+    setLoginNotice("");
+    window.google?.accounts.id.disableAutoSelect();
+    // 合言葉同期のデータに戻す
+    fetchRemoteData()
+      .then((remote) => {
+        if (remote) setData(remote);
+      })
+      .catch(() => {});
+  };
+
+  const handleCreateProject = (name: string) => {
+    createProject(name)
+      .then((proj) => {
+        setProjects((list) => [proj, ...list]);
+        selectProject(proj.id);
+      })
+      .catch((e) => {
+        if (e instanceof UnauthorizedError) expireSession();
+        else window.alert("プロジェクトを作成できませんでした。");
+      });
+  };
+
+  const handleInvite = (email: string, role: "editor" | "viewer") => {
+    if (!activeProjectId) return;
+    inviteMember(activeProjectId, email, role)
+      .then(() => refreshMembers(activeProjectId))
+      .catch((e) => {
+        if (e instanceof UnauthorizedError) expireSession();
+        else window.alert("招待できませんでした。メールアドレスを確認してください。");
+      });
+  };
+
+  const handleRemoveMember = (email: string) => {
+    if (!activeProjectId) return;
+    if (!window.confirm(`${email} をプロジェクトから外しますか？`)) return;
+    removeMember(activeProjectId, email)
+      .then(() => refreshMembers(activeProjectId))
+      .catch((e) => {
+        if (e instanceof UnauthorizedError) expireSession();
+        else window.alert("メンバーを外せませんでした。");
+      });
+  };
 
   useEffect(() => {
     setSaveError(!saveData(data));
     if (!apiEnabled) return;
     const timer = setTimeout(() => {
-      pushRemoteData(data)
-        .then(() => setAuthError(false))
-        .catch((e) => {
-          if (e instanceof UnauthorizedError) setAuthError(true);
+      if (activeProjectId && dataProjectId === activeProjectId) {
+        // Google ログイン中は選択中プロジェクトへ同期（viewer は保存しない）
+        if (activeRole === "viewer") return;
+        pushProjectData(activeProjectId, data).catch((e) => {
+          if (e instanceof UnauthorizedError) expireSession();
           else setSaveError(true);
         });
+      } else if (!getIdToken()) {
+        // 未ログイン時は従来の合言葉同期
+        pushRemoteData(data)
+          .then(() => setAuthError(false))
+          .catch((e) => {
+            if (e instanceof UnauthorizedError) setAuthError(true);
+            else setSaveError(true);
+          });
+      }
     }, 800);
     return () => clearTimeout(timer);
-  }, [data]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, activeProjectId, dataProjectId, activeRole]);
 
-  // 起動時にサーバーのデータがあれば読み込む
+  // 起動時: Google ログイン済みならアカウントを、そうでなければ合言葉同期のデータを読み込む
   useEffect(() => {
     if (!apiEnabled) return;
+    if (googleLoginEnabled && getIdToken()) {
+      loadAccount();
+      return;
+    }
     fetchRemoteData()
       .then((remote) => {
         if (remote) setData(remote);
@@ -331,7 +476,24 @@ export default function App() {
           </Text>
         </header>
 
-        {apiEnabled && (
+        {googleLoginEnabled && (
+          <AccountBar
+            me={me}
+            loginNotice={loginNotice}
+            projects={projects}
+            activeProjectId={activeProjectId}
+            activeRole={activeRole}
+            members={members}
+            onCredential={handleCredential}
+            onLogout={handleLogout}
+            onSelectProject={selectProject}
+            onCreateProject={handleCreateProject}
+            onInvite={handleInvite}
+            onRemoveMember={handleRemoveMember}
+          />
+        )}
+
+        {apiEnabled && !me && (
           <Flex
             className="no-print"
             gap="2"

@@ -30,6 +30,10 @@ func newPostgresStore(ctx context.Context, url string) (*postgresStore, error) {
 		pool.Close()
 		return nil, err
 	}
+	if _, err := pool.Exec(ctx, v2Schema); err != nil {
+		pool.Close()
+		return nil, err
+	}
 	return &postgresStore{pool: pool}, nil
 }
 

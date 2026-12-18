@@ -32,11 +32,16 @@ var errNotFound = errors.New("not found")
 type server struct {
 	store store
 	token string
+	// v2（Google ログイン＋共同編集）。ファイル保存モードでは v2 が nil、
+	// GOOGLE_CLIENT_ID 未設定では verifier が nil で、どちらも 503 になる。
+	v2       v2Store
+	verifier *tokenVerifier
 }
 
 func main() {
 	ctx := context.Background()
 	var st store
+	var v2 v2Store
 	if url := os.Getenv("DATABASE_URL"); url != "" {
 		pg, err := newPostgresStore(ctx, url)
 		if err != nil {
@@ -44,6 +49,7 @@ func main() {
 		}
 		defer pg.close()
 		st = pg
+		v2 = pg
 		log.Println("storage: postgres")
 	} else {
 		path := os.Getenv("DATA_FILE")
@@ -58,11 +64,25 @@ func main() {
 	if token == "" {
 		log.Println("WARNING: ACCESS_TOKEN is not set; API is unauthenticated (dev only)")
 	}
-	s := &server{store: st, token: token}
+	s := &server{store: st, token: token, v2: v2}
+	if clientID := os.Getenv("GOOGLE_CLIENT_ID"); clientID != "" {
+		s.verifier = newTokenVerifier(clientID)
+		log.Println("google login: enabled")
+	} else {
+		log.Println("google login: GOOGLE_CLIENT_ID is not set; /api/v2 returns 503")
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", s.health)
 	mux.HandleFunc("GET /api/projects/{id}", s.requireToken(s.getProject))
 	mux.HandleFunc("PUT /api/projects/{id}", s.requireToken(s.putProject))
+	mux.HandleFunc("GET /api/v2/me", s.requireGoogle(s.v2Me))
+	mux.HandleFunc("GET /api/v2/projects", s.requireGoogle(s.v2ListProjects))
+	mux.HandleFunc("POST /api/v2/projects", s.requireGoogle(s.v2CreateProject))
+	mux.HandleFunc("GET /api/v2/projects/{id}", s.requireGoogle(s.v2GetProject))
+	mux.HandleFunc("PUT /api/v2/projects/{id}", s.requireGoogle(s.v2PutProject))
+	mux.HandleFunc("GET /api/v2/projects/{id}/members", s.requireGoogle(s.v2ListMembers))
+	mux.HandleFunc("POST /api/v2/projects/{id}/members", s.requireGoogle(s.v2UpsertMember))
+	mux.HandleFunc("DELETE /api/v2/projects/{id}/members/{email}", s.requireGoogle(s.v2DeleteMember))
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -95,7 +115,7 @@ func cors(next http.Handler) http.Handler {
 			origin == "http://localhost:5173" ||
 			origin == "http://127.0.0.1:5173" {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
-			w.Header().Set("Access-Control-Allow-Methods", "GET, PUT, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 		}
 		if r.Method == http.MethodOptions {

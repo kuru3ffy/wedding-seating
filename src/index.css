@@ -49,6 +49,12 @@ body {
 }
 
 
+/* アカウントバー: ログイン・プロジェクト切替。罫線で区切る */
+.account-bar {
+  border-bottom: 1px solid var(--hairline);
+  padding: 2px 0 14px;
+}
+
 /* 配置案バー: カードにせず罫線で区切る */
 .plans-bar {
   border-bottom: 1px solid var(--hairline);
