@@ -1,5 +1,5 @@
 import type { AppData, Guest, PairRule, Plan, TableDef } from "./types";
-import { seatId } from "./types";
+import { MAX_GUESTS, MAX_TABLES, seatId } from "./types";
 
 export const uid = () =>
   Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
@@ -85,6 +85,128 @@ export function seedData(): AppData {
     activePlanId: plan.id,
     rules: [],
   };
+}
+
+/** バックアップJSONの形式識別子 */
+export const BACKUP_FORMAT = "wedding-seating-backup-v1";
+
+export function makeBackup(data: AppData): string {
+  return JSON.stringify(
+    { format: BACKUP_FORMAT, exportedAt: new Date().toISOString(), data },
+    null,
+    2,
+  );
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const isStr = (v: unknown): v is string => typeof v === "string";
+
+/**
+ * バックアップJSONを検証して AppData に変換する。
+ * 形式が違う・上限超過・必須項目欠落なら null。
+ * 存在しないゲスト・卓を指す割当やルールは読み込み時に取り除く。
+ */
+export function parseBackup(text: string): AppData | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed) || parsed.format !== BACKUP_FORMAT) return null;
+  const d = parsed.data;
+  if (!isRecord(d)) return null;
+  if (
+    !Array.isArray(d.guests) ||
+    !Array.isArray(d.tables) ||
+    !Array.isArray(d.plans) ||
+    !Array.isArray(d.rules)
+  ) {
+    return null;
+  }
+  if (d.guests.length > MAX_GUESTS || d.tables.length > MAX_TABLES) {
+    return null;
+  }
+  const guests: Guest[] = [];
+  for (const g of d.guests) {
+    if (!isRecord(g) || !isStr(g.id) || !isStr(g.name)) return null;
+    guests.push({
+      id: g.id,
+      name: g.name,
+      kana: isStr(g.kana) ? g.kana : "",
+      side: g.side === "groom" || g.side === "bride" ? g.side : "common",
+      tags: Array.isArray(g.tags) ? g.tags.filter(isStr) : [],
+      attendance:
+        g.attendance === "maybe" || g.attendance === "no"
+          ? g.attendance
+          : "yes",
+      allergy: isStr(g.allergy) ? g.allergy : "",
+      speech: g.speech === true,
+      memo: isStr(g.memo) ? g.memo : "",
+    });
+  }
+  const tables: TableDef[] = [];
+  for (const t of d.tables) {
+    if (!isRecord(t) || !isStr(t.id) || !isStr(t.name)) return null;
+    const seats =
+      typeof t.seats === "number" && Number.isFinite(t.seats)
+        ? Math.min(20, Math.max(1, Math.floor(t.seats)))
+        : 8;
+    tables.push({
+      id: t.id,
+      name: t.name,
+      shape: t.shape === "long" ? "long" : "round",
+      seats,
+      zone: t.zone === "front" || t.zone === "back" ? t.zone : "middle",
+    });
+  }
+  const guestIds = new Set(guests.map((g) => g.id));
+  const validSeats = new Set(allSeatIds(tables));
+  const plans: Plan[] = [];
+  for (const p of d.plans) {
+    if (!isRecord(p) || !isStr(p.id) || !isStr(p.name)) return null;
+    const assignments: Record<string, string> = {};
+    const fixed: Record<string, boolean> = {};
+    const reasons: Record<string, string> = {};
+    if (isRecord(p.assignments)) {
+      for (const [sid, gid] of Object.entries(p.assignments)) {
+        if (validSeats.has(sid) && isStr(gid) && guestIds.has(gid)) {
+          assignments[sid] = gid;
+        }
+      }
+    }
+    if (isRecord(p.fixed)) {
+      for (const [sid, v] of Object.entries(p.fixed)) {
+        if (v === true && sid in assignments) fixed[sid] = true;
+      }
+    }
+    if (isRecord(p.reasons)) {
+      for (const [gid, v] of Object.entries(p.reasons)) {
+        if (guestIds.has(gid) && isStr(v)) reasons[gid] = v;
+      }
+    }
+    plans.push({ id: p.id, name: p.name, assignments, fixed, reasons });
+  }
+  if (plans.length === 0) return null;
+  const rules: PairRule[] = [];
+  for (const r of d.rules) {
+    if (!isRecord(r) || !isStr(r.id) || !isStr(r.a) || !isStr(r.b)) {
+      continue;
+    }
+    if (!guestIds.has(r.a) || !guestIds.has(r.b) || r.a === r.b) continue;
+    rules.push({
+      id: r.id,
+      a: r.a,
+      b: r.b,
+      kind: r.kind === "ng" ? "ng" : "recommend",
+    });
+  }
+  const activePlanId =
+    isStr(d.activePlanId) && plans.some((p) => p.id === d.activePlanId)
+      ? d.activePlanId
+      : plans[0].id;
+  return { guests, tables, plans, activePlanId, rules };
 }
 
 /** 全テーブルの全席ID一覧 */

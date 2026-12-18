@@ -1,0 +1,70 @@
+name: Deploy backend to Cloud Run
+
+# 手動実行のみ。事前に GCP 側で以下が必要:
+# - Workload Identity Federation（GitHub リポジトリ kuru3ffy/wedding-seating を信頼）
+# - デプロイ用サービスアカウント（roles/run.admin, roles/artifactregistry.writer,
+#   roles/iam.serviceAccountUser, roles/secretmanager.secretAccessor）
+# - Secret Manager に wedding-seating-database-url / wedding-seating-access-token
+# - リポジトリ変数: GCP_PROJECT_ID, GCP_WORKLOAD_IDENTITY_PROVIDER,
+#   GCP_SERVICE_ACCOUNT, GCP_REGION（省略時 asia-northeast1）
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION || 'asia-northeast1' }}
+      SERVICE: wedding-seating-api
+      REPOSITORY: wedding-seating
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Ensure Artifact Registry repository
+        run: |
+          gcloud artifacts repositories describe "$REPOSITORY" \
+            --project "$PROJECT_ID" --location "$REGION" >/dev/null 2>&1 || \
+          gcloud artifacts repositories create "$REPOSITORY" \
+            --project "$PROJECT_ID" --location "$REGION" \
+            --repository-format docker
+
+      - name: Build and push image
+        run: |
+          IMAGE="$REGION-docker.pkg.dev/$PROJECT_ID/$REPOSITORY/api:${{ github.sha }}"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          gcloud builds submit backend \
+            --project "$PROJECT_ID" --tag "$IMAGE"
+
+      - name: Deploy to Cloud Run
+        run: |
+          gcloud run deploy "$SERVICE" \
+            --project "$PROJECT_ID" \
+            --region "$REGION" \
+            --image "$IMAGE" \
+            --platform managed \
+            --allow-unauthenticated \
+            --min-instances 0 \
+            --max-instances 1 \
+            --memory 256Mi \
+            --set-secrets "DATABASE_URL=wedding-seating-database-url:latest,ACCESS_TOKEN=wedding-seating-access-token:latest"
+
+      - name: Show service URL
+        run: |
+          gcloud run services describe "$SERVICE" \
+            --project "$PROJECT_ID" --region "$REGION" \
+            --format 'value(status.url)'

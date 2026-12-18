@@ -17,6 +17,8 @@ import {
   autoAssign,
   currentWarnings,
   loadData,
+  makeBackup,
+  parseBackup,
   saveData,
   seedData,
   uid,
@@ -437,6 +439,58 @@ export default function App() {
             disabled={data.plans.length <= 1}
           >
             この案を削除
+          </Button>
+          <Button
+            size="2"
+            variant="soft"
+            color="gray"
+            onClick={() => {
+              const blob = new Blob([makeBackup(data)], {
+                type: "application/json",
+              });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              const stamp = new Date()
+                .toISOString()
+                .slice(0, 16)
+                .replace(/[:T]/g, "-");
+              a.href = url;
+              a.download = `wedding-seating-backup-${stamp}.json`;
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+          >
+            バックアップ保存
+          </Button>
+          <Button size="2" variant="soft" color="gray" asChild>
+            <label>
+              バックアップ読込
+              <input
+                type="file"
+                accept="application/json,.json"
+                style={{ display: "none" }}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  const restored = parseBackup(await file.text());
+                  if (!restored) {
+                    window.alert(
+                      "このファイルは席次シミュレーターのバックアップとして読み込めませんでした。",
+                    );
+                    return;
+                  }
+                  if (
+                    window.confirm(
+                      `バックアップを読み込みます（ゲスト${restored.guests.length}人・卓${restored.tables.length}卓・配置案${restored.plans.length}件）。現在のデータは上書きされます。よろしいですか？`,
+                    )
+                  ) {
+                    setData(restored);
+                    setAutoWarnings([]);
+                  }
+                }}
+              />
+            </label>
           </Button>
           <Button
             size="2"
