@@ -47,8 +47,9 @@ jobs:
         run: |
           IMAGE="$REGION-docker.pkg.dev/$PROJECT_ID/$REPOSITORY/api:${{ github.sha }}"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
-          gcloud builds submit backend \
-            --project "$PROJECT_ID" --tag "$IMAGE"
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker build -t "$IMAGE" backend
+          docker push "$IMAGE"
 
       - name: Deploy to Cloud Run
         run: |
