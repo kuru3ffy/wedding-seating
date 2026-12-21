@@ -211,10 +211,16 @@ export default function AccountBar(props: Props) {
             <Text size="2" weight="bold">
               招待メッセージを送る:
             </Text>
-            <Button
-              size="2"
-              variant="soft"
-              color="gray"
+            <button
+              type="button"
+              aria-label="LINEで送る"
+              style={{
+                border: "none",
+                background: "none",
+                padding: 0,
+                cursor: "pointer",
+                lineHeight: 0,
+              }}
               onClick={() =>
                 window.open(
                   `https://line.me/R/share?text=${encodeURIComponent(inviteMessage)}`,
@@ -223,8 +229,12 @@ export default function AccountBar(props: Props) {
                 )
               }
             >
-              LINEで送る
-            </Button>
+              <img
+                src={`${import.meta.env.BASE_URL}line-share.png`}
+                alt="LINEで送る"
+                height={28}
+              />
+            </button>
             <Button
               size="2"
               variant="soft"
