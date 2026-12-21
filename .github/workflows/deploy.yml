@@ -26,7 +26,7 @@ jobs:
       - run: npm ci
       - run: npm run build
         env:
-          VITE_API_URL: https://wedding-seating-api-902905327014.asia-northeast1.run.app
+          VITE_API_URL: https://wedding-seating-api-152756951352.asia-northeast1.run.app
           VITE_GOOGLE_CLIENT_ID: 152756951352-kde92ueuji962e7hq9eb6euoung8hd4g.apps.googleusercontent.com
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
