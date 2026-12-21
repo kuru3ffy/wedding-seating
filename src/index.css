@@ -353,3 +353,28 @@ body {
     print-color-adjust: exact;
   }
 }
+
+/* 高砂バー */
+.takasago-bar {
+  border: 1px solid var(--beni);
+  box-shadow: inset 0 0 0 3px var(--sheet), inset 0 0 0 4px var(--beni);
+  background: var(--sakura);
+  padding: 10px 12px;
+  text-align: center;
+}
+.takasago-name {
+  font-family: "Shippori Mincho", serif;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+.print-takasago {
+  border: 1.5px solid var(--beni);
+  outline: 1px solid var(--beni);
+  outline-offset: 3px;
+  padding: 8px 12px;
+  margin-bottom: 16px;
+  text-align: center;
+  font-family: "Shippori Mincho", serif;
+  font-weight: 700;
+}

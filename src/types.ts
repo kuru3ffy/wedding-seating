@@ -1,6 +1,11 @@
 export type Side = "groom" | "bride" | "common";
 export type Attendance = "yes" | "maybe" | "no";
-export type TableShape = "round" | "long";
+export type TableShape = "round" | "long" | "oval" | "square";
+export type Gender = "male" | "female" | "";
+export type CareFlag = "child" | "wheelchair" | "pregnant" | "elderly";
+export type Honorific = "auto" | "on" | "off";
+export type TakasagoKind = "table" | "sofa" | "chair" | "none";
+export type KinStrength = "weak" | "normal" | "strong";
 export type Zone = "front" | "middle" | "back";
 export type RuleKind = "recommend" | "ng";
 
@@ -14,6 +19,19 @@ export interface Guest {
   allergy: string;
   speech: boolean;
   memo: string;
+  /** 肩書き（例: 新郎父）。敬称判定にも使う */
+  title?: string;
+  gender?: Gender;
+  /** 夫婦ペアの相手ゲストID */
+  partnerId?: string;
+  /** 配慮フラグ（子連れ・車椅子・妊婦・高齢者） */
+  careFlags?: CareFlag[];
+  /** ベビーチェア等、卓の定員に数えない */
+  noCount?: boolean;
+  /** 敬称「様」: auto=肩書きで判定 / on=付ける / off=付けない */
+  honorific?: Honorific;
+  /** 高砂なし形式でゲストとして配置する新郎・新婦 */
+  coupleRole?: "groom" | "bride";
 }
 
 export interface TableDef {
@@ -22,6 +40,13 @@ export interface TableDef {
   shape: TableShape;
   seats: number;
   zone: Zone;
+  /** 配置パターン生成時の行列位置（row=0が高砂側の最前列） */
+  row?: number;
+  col?: number;
+  /** 長卓の片側人数 */
+  perSide?: number;
+  /** 長卓で片側のみ着席 */
+  oneSide?: boolean;
 }
 
 export interface Plan {
@@ -42,12 +67,49 @@ export interface PairRule {
   kind: RuleKind;
 }
 
+/** 式場・プロジェクト設定（旧データには無いため optional、読み込み時に補完） */
+export interface Settings {
+  maxGuests: number;
+  maxTables: number;
+  takasago: TakasagoKind;
+  /** 高砂の同席者名（媒酌人など） */
+  takasagoMembers: string[];
+  /** 新郎新婦の左右入替（通常は向かって左が新郎） */
+  coupleSwap: boolean;
+  /** 新郎側／新婦側の左右入替（通常は向かって左が新郎側） */
+  sideSwap: boolean;
+  /** 親族後方ルール */
+  kinBackEnabled: boolean;
+  kinBackStrength: KinStrength;
+  /** 主賓・上司の最前列ルール */
+  vipFrontEnabled: boolean;
+  /** 配慮フラグのゲストを出入口側へ寄せる */
+  careBackEnabled: boolean;
+  /** 両家混在卓を許可する */
+  mixSidesAllowed: boolean;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  maxGuests: 200,
+  maxTables: 30,
+  takasago: "table",
+  takasagoMembers: [],
+  coupleSwap: false,
+  sideSwap: false,
+  kinBackEnabled: true,
+  kinBackStrength: "normal",
+  vipFrontEnabled: true,
+  careBackEnabled: true,
+  mixSidesAllowed: true,
+};
+
 export interface AppData {
   guests: Guest[];
   tables: TableDef[];
   plans: Plan[];
   activePlanId: string;
   rules: PairRule[];
+  settings?: Settings;
 }
 
 export const seatId = (tableId: string, index: number) => `${tableId}:${index}`;
@@ -87,4 +149,25 @@ export type PrintFormat = "layout" | "list";
 export const PRINT_FORMAT_LABEL: Record<PrintFormat, string> = {
   layout: "配置図",
   list: "一覧",
+};
+
+export const SHAPE_LABEL: Record<TableShape, string> = {
+  round: "円卓",
+  long: "長卓",
+  oval: "オーバル卓",
+  square: "正方形卓",
+};
+
+export const TAKASAGO_LABEL: Record<TakasagoKind, string> = {
+  table: "メインテーブル",
+  sofa: "高砂ソファ",
+  chair: "高砂チェア",
+  none: "高砂なし",
+};
+
+export const CARE_LABEL: Record<CareFlag, string> = {
+  child: "子連れ",
+  wheelchair: "車椅子",
+  pregnant: "妊婦",
+  elderly: "高齢者",
 };

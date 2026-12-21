@@ -11,14 +11,15 @@ import {
   TextArea,
   TextField,
 } from "@radix-ui/themes";
-import type { Guest } from "../types";
-import { ATTENDANCE_LABEL, MAX_GUESTS, SIDE_LABEL } from "../types";
+import type { CareFlag, Guest } from "../types";
+import { ATTENDANCE_LABEL, CARE_LABEL, SIDE_LABEL } from "../types";
 import { csvToGuests, guestsToCsv, readCsvText, uid } from "../lib";
 
 interface Props {
   guests: Guest[];
   onChange: (guests: Guest[]) => void;
   assignedIds: Set<string>;
+  maxGuests: number;
 }
 
 const emptyGuest = (): Guest => ({
@@ -33,7 +34,7 @@ const emptyGuest = (): Guest => ({
   memo: "",
 });
 
-export default function GuestPanel({ guests, onChange, assignedIds }: Props) {
+export default function GuestPanel({ guests, onChange, assignedIds, maxGuests }: Props) {
   const [editing, setEditing] = useState<Guest | null>(null);
   const [tagText, setTagText] = useState("");
   const [filter, setFilter] = useState("");
@@ -53,8 +54,8 @@ export default function GuestPanel({ guests, onChange, assignedIds }: Props) {
     setTagText(g.tags.join(" "));
   };
   const openNew = () => {
-    if (guests.length >= MAX_GUESTS) {
-      window.alert(`ゲストは最大${MAX_GUESTS}人までです。`);
+    if (guests.length >= maxGuests) {
+      window.alert(`ゲストは最大${maxGuests}人までです。`);
       return;
     }
     setEditing(emptyGuest());
@@ -71,9 +72,17 @@ export default function GuestPanel({ guests, onChange, assignedIds }: Props) {
         .filter(Boolean),
     };
     const exists = guests.some((x) => x.id === g.id);
-    onChange(
-      exists ? guests.map((x) => (x.id === g.id ? g : x)) : [...guests, g],
-    );
+    let next = exists
+      ? guests.map((x) => (x.id === g.id ? g : x))
+      : [...guests, g];
+    // 夫婦ペアは双方向にそろえる（旧ペアの相手からは外す）
+    next = next.map((x) => {
+      if (x.id === g.id) return x;
+      if (g.partnerId && x.id === g.partnerId) return { ...x, partnerId: g.id };
+      if (x.partnerId === g.id) return { ...x, partnerId: undefined };
+      return x;
+    });
+    onChange(next);
     setEditing(null);
   };
   const remove = (id: string) => {
@@ -107,14 +116,14 @@ export default function GuestPanel({ guests, onChange, assignedIds }: Props) {
           fresh.push(g);
         }
       }
-      const room = Math.max(0, MAX_GUESTS - guests.length);
+      const room = Math.max(0, maxGuests - guests.length);
       const accepted = fresh.slice(0, room);
       const over = fresh.length - accepted.length;
       if (accepted.length > 0) onChange([...guests, ...accepted]);
       setImportMsg(
         imported.length === 0
           ? "取り込める行がありませんでした。"
-          : `${accepted.length}人を取り込みました${skipped > 0 ? `（重複 ${skipped}人をスキップ）` : ""}${over > 0 ? `（上限${MAX_GUESTS}人のため ${over}人を取り込めませんでした）` : ""}。`,
+          : `${accepted.length}人を取り込みました${skipped > 0 ? `（重複 ${skipped}人をスキップ）` : ""}${over > 0 ? `（上限${maxGuests}人のため ${over}人を取り込めませんでした）` : ""}。`,
       );
     });
   };
@@ -179,6 +188,11 @@ export default function GuestPanel({ guests, onChange, assignedIds }: Props) {
                   </Badge>
                   {assignedIds.has(g.id) && <Badge color="teal">配置済み</Badge>}
                   {g.speech && <Badge color="violet">スピーチ</Badge>}
+                  {g.title && <Badge variant="soft" color="gray">{g.title}</Badge>}
+                  {(g.careFlags ?? []).map((f) => (
+                    <Badge key={f} variant="soft" color="amber">{CARE_LABEL[f]}</Badge>
+                  ))}
+                  {g.noCount && <Badge variant="soft" color="gray">定員外</Badge>}
                 </Flex>
                 <Flex gap="1" mt="1" wrap="wrap">
                   {g.tags.map((t) => (
@@ -290,6 +304,119 @@ export default function GuestPanel({ guests, onChange, assignedIds }: Props) {
                   placeholder="えび、ナッツ など"
                 />
               </label>
+              <label>
+                <Text size="2" weight="bold">肩書き（例: 新郎父、新婦叔母）</Text>
+                <TextField.Root
+                  value={editing.title ?? ""}
+                  onChange={(e) =>
+                    setEditing({ ...editing, title: e.target.value || undefined })
+                  }
+                  placeholder="新郎父"
+                />
+              </label>
+              <Flex gap="3" wrap="wrap">
+                <label>
+                  <Text size="2" weight="bold">性別（任意）</Text>
+                  <br />
+                  <Select.Root
+                    value={editing.gender || "none"}
+                    onValueChange={(v) =>
+                      setEditing({
+                        ...editing,
+                        gender: v === "none" ? undefined : (v as Guest["gender"]),
+                      })
+                    }
+                  >
+                    <Select.Trigger />
+                    <Select.Content>
+                      <Select.Item value="none">未設定</Select.Item>
+                      <Select.Item value="male">男性</Select.Item>
+                      <Select.Item value="female">女性</Select.Item>
+                    </Select.Content>
+                  </Select.Root>
+                </label>
+                <label>
+                  <Text size="2" weight="bold">敬称「様」</Text>
+                  <br />
+                  <Select.Root
+                    value={editing.honorific ?? "auto"}
+                    onValueChange={(v) =>
+                      setEditing({
+                        ...editing,
+                        honorific:
+                          v === "auto" ? undefined : (v as Guest["honorific"]),
+                      })
+                    }
+                  >
+                    <Select.Trigger />
+                    <Select.Content>
+                      <Select.Item value="auto">自動（両親・兄弟姉妹は付けない）</Select.Item>
+                      <Select.Item value="on">付ける</Select.Item>
+                      <Select.Item value="off">付けない</Select.Item>
+                    </Select.Content>
+                  </Select.Root>
+                </label>
+                <label>
+                  <Text size="2" weight="bold">夫婦ペアの相手</Text>
+                  <br />
+                  <Select.Root
+                    value={editing.partnerId ?? "none"}
+                    onValueChange={(v) =>
+                      setEditing({
+                        ...editing,
+                        partnerId: v === "none" ? undefined : v,
+                      })
+                    }
+                  >
+                    <Select.Trigger />
+                    <Select.Content>
+                      <Select.Item value="none">なし</Select.Item>
+                      {guests
+                        .filter((x) => x.id !== editing.id)
+                        .map((x) => (
+                          <Select.Item key={x.id} value={x.id}>
+                            {x.name}
+                          </Select.Item>
+                        ))}
+                    </Select.Content>
+                  </Select.Root>
+                </label>
+              </Flex>
+              <Box>
+                <Text size="2" weight="bold" as="div" mb="1">配慮フラグ</Text>
+                <Flex gap="3" wrap="wrap">
+                  {(Object.keys(CARE_LABEL) as CareFlag[]).map((f) => (
+                    <Text as="label" size="2" key={f}>
+                      <Flex gap="1" align="center">
+                        <Checkbox
+                          checked={(editing.careFlags ?? []).includes(f)}
+                          onCheckedChange={(c) =>
+                            setEditing({
+                              ...editing,
+                              careFlags:
+                                c === true
+                                  ? [...(editing.careFlags ?? []), f]
+                                  : (editing.careFlags ?? []).filter((x) => x !== f),
+                            })
+                          }
+                        />
+                        {CARE_LABEL[f]}
+                      </Flex>
+                    </Text>
+                  ))}
+                </Flex>
+              </Box>
+              <Text as="label" size="2">
+                <Flex gap="2" align="center">
+                  <Checkbox
+                    checked={editing.noCount === true}
+                    onCheckedChange={(c) =>
+                      setEditing({ ...editing, noCount: c === true || undefined })
+                    }
+                  />
+                  定員に数えない（ベビーチェアなど）
+                </Flex>
+              </Text>
               <label>
                 <Text size="2" weight="bold">メモ</Text>
                 <TextArea

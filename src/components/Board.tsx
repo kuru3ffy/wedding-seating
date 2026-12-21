@@ -20,9 +20,30 @@ import {
   Select,
   Text,
 } from "@radix-ui/themes";
-import type { Guest, Plan, PrintFormat, PrintMode, TableDef } from "../types";
-import { MAX_TABLES, PRINT_FORMAT_LABEL, PRINT_MODE_LABEL, ZONE_LABEL, seatId } from "../types";
-import { seatsToCsv, uid } from "../lib";
+import type {
+  Guest,
+  Plan,
+  PrintFormat,
+  PrintMode,
+  Settings,
+  TableDef,
+  TableShape,
+} from "../types";
+import {
+  PRINT_FORMAT_LABEL,
+  PRINT_MODE_LABEL,
+  SHAPE_LABEL,
+  TAKASAGO_LABEL,
+  ZONE_LABEL,
+  seatId,
+} from "../types";
+import type { LayoutPattern } from "../lib";
+import {
+  LAYOUT_PATTERN_LABEL,
+  generateTables,
+  seatsToCsv,
+  uid,
+} from "../lib";
 
 interface Props {
   guests: Guest[];
@@ -36,6 +57,9 @@ interface Props {
   onPlanChange: (plan: Plan) => void;
   onTablesChange: (tables: TableDef[]) => void;
   onAutoAssign: () => void;
+  settings: Settings;
+  /** 式場提出CSV用に全データが必要なため親から受け取る */
+  onVenueCsv: () => void;
 }
 
 function GuestChip({
@@ -182,18 +206,43 @@ function RoundTable({
   // 席ボックスが枠からはみ出さず、隣同士も重ならない半径と幅
   const radius = table.seats <= 8 ? 116 : table.seats <= 10 ? 123 : 128;
   const seatWidth = table.seats <= 8 ? 80 : table.seats <= 10 ? 70 : 60;
+  const pos = (i: number): { x: number; y: number } => {
+    if (table.shape === "square") {
+      // 正方形の周囲に等間隔で並べる
+      const half = 118;
+      const per = table.seats / 4;
+      const side = Math.floor(i / per) % 4;
+      const t = per === 0 ? 0 : (i % per) / per;
+      const c = -half + 2 * half * t;
+      if (side === 0) return { x: size / 2 + c, y: size / 2 - half };
+      if (side === 1) return { x: size / 2 + half, y: size / 2 + c };
+      if (side === 2) return { x: size / 2 - c, y: size / 2 + half };
+      return { x: size / 2 - half, y: size / 2 - c };
+    }
+    const angle = (2 * Math.PI * i) / table.seats - Math.PI / 2;
+    const rx = table.shape === "oval" ? radius * 1.18 : radius;
+    const ry = table.shape === "oval" ? radius * 0.82 : radius;
+    return { x: size / 2 + rx * Math.cos(angle), y: size / 2 + ry * Math.sin(angle) };
+  };
   return (
     <div className="round-table-wrap" style={{ width: size, height: size }}>
-      <div className="round-table-center">
+      <div
+        className="round-table-center"
+        style={
+          table.shape === "oval"
+            ? { width: 150, borderRadius: "50%" }
+            : table.shape === "square"
+              ? { borderRadius: 4 }
+              : undefined
+        }
+      >
         <span className="table-name">{table.name}</span>
         <Text size="1" color="gray">
-          {table.seats}名・{ZONE_LABEL[table.zone]}
+          {SHAPE_LABEL[table.shape]}・{table.seats}名・{ZONE_LABEL[table.zone]}
         </Text>
       </div>
       {Array.from({ length: table.seats }, (_, i) => {
-        const angle = (2 * Math.PI * i) / table.seats - Math.PI / 2;
-        const x = size / 2 + radius * Math.cos(angle);
-        const y = size / 2 + radius * Math.sin(angle);
+        const { x, y } = pos(i);
         const sid = seatId(table.id, i);
         const gid = rest.plan.assignments[sid];
         return (
@@ -219,6 +268,46 @@ function RoundTable({
   );
 }
 
+/** 高砂の表示（形式・新郎新婦の左右・同席者） */
+function TakasagoBar({
+  guests,
+  settings,
+}: {
+  guests: Guest[];
+  settings: Settings;
+}) {
+  const groom = guests.find((g) => g.coupleRole === "groom");
+  const bride = guests.find((g) => g.coupleRole === "bride");
+  const leftName = settings.coupleSwap ? (bride?.name ?? "新婦") : (groom?.name ?? "新郎");
+  const rightName = settings.coupleSwap ? (groom?.name ?? "新郎") : (bride?.name ?? "新婦");
+  const leftSide = settings.sideSwap ? "新婦側" : "新郎側";
+  const rightSide = settings.sideSwap ? "新郎側" : "新婦側";
+  return (
+    <Box mb="4">
+      <Flex justify="between" mb="1">
+        <Text size="1" color="gray">{leftSide}</Text>
+        <Text size="1" color="gray">{rightSide}</Text>
+      </Flex>
+      <Box className="takasago-bar">
+        {settings.takasago === "none" ? (
+          <Text size="2" color="gray">
+            高砂なし（新郎新婦はゲスト卓に配置）
+          </Text>
+        ) : (
+          <Flex gap="3" align="center" justify="center" wrap="wrap">
+            <Text size="1" color="gray">{TAKASAGO_LABEL[settings.takasago]}</Text>
+            <span className="takasago-name">{leftName}</span>
+            <span className="takasago-name">{rightName}</span>
+            {settings.takasagoMembers.map((m) => (
+              <Text key={m} size="2">{m}</Text>
+            ))}
+          </Flex>
+        )}
+      </Box>
+    </Box>
+  );
+}
+
 export default function Board({
   guests,
   tables,
@@ -231,7 +320,11 @@ export default function Board({
   onPlanChange,
   onTablesChange,
   onAutoAssign,
+  settings,
+  onVenueCsv,
 }: Props) {
+  const [pattern, setPattern] = useState<LayoutPattern>("scatter");
+  const [patternCount, setPatternCount] = useState(6);
   const [activeGuest, setActiveGuest] = useState<Guest | null>(null);
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
@@ -302,8 +395,8 @@ export default function Board({
   };
 
   const addTable = () => {
-    if (tables.length >= MAX_TABLES) {
-      window.alert(`卓は最大${MAX_TABLES}卓までです。`);
+    if (tables.length >= settings.maxTables) {
+      window.alert(`卓は最大${settings.maxTables}卓までです（式場設定で変更できます）。`);
       return;
     }
     // 既存の卓名と重ならない名前を付ける（A卓、B卓、…、Z卓、AA卓、…）
@@ -330,7 +423,44 @@ export default function Board({
   };
   // 卓の削除・席数減少で溢れた割当の掃除は App 側（全配置案）で行う
   const updateTable = (t: TableDef) => {
+    const before = tables.find((x) => x.id === t.id);
+    if (before && t.seats < before.seats) {
+      const overflow = Object.entries(plan.assignments)
+        .filter(([sid]) => {
+          const [tid, idx] = sid.split(":");
+          return tid === t.id && Number(idx) >= t.seats;
+        })
+        .map(([, gid]) => guestById.get(gid))
+        .filter((g) => g && !g.noCount);
+      if (overflow.length > 0) {
+        const names = overflow.map((g) => g!.name).join("、");
+        if (
+          !window.confirm(
+            `定員を${t.seats}名に減らすと、${names} さんが未配置に戻ります。よろしいですか？`,
+          )
+        ) {
+          return;
+        }
+      }
+    }
     onTablesChange(tables.map((x) => (x.id === t.id ? t : x)));
+  };
+  const applyPattern = () => {
+    const generated = generateTables(pattern, patternCount);
+    if (generated.length > settings.maxTables) {
+      window.alert(
+        `生成される卓数（${generated.length}卓）が上限${settings.maxTables}卓を超えています。`,
+      );
+      return;
+    }
+    if (
+      !window.confirm(
+        `「${LAYOUT_PATTERN_LABEL[pattern]}」で卓を作り直します（${generated.length}卓）。現在の卓と配置はすべて置き換わります。よろしいですか？`,
+      )
+    ) {
+      return;
+    }
+    onTablesChange(generated);
   };
   const deleteTable = (id: string) => {
     onTablesChange(tables.filter((t) => t.id !== id));
@@ -448,8 +578,55 @@ export default function Board({
           >
             座席CSV
           </Button>
+          <Button size="2" variant="soft" color="gray" onClick={onVenueCsv}>
+            式場提出CSV
+          </Button>
         </Flex>
       </Flex>
+
+      <Flex gap="2" align="center" wrap="wrap" mb="3">
+        <Text size="2" weight="bold">配置パターン:</Text>
+        <Select.Root
+          size="2"
+          value={pattern}
+          onValueChange={(v) => setPattern(v as LayoutPattern)}
+        >
+          <Select.Trigger aria-label="配置パターン" />
+          <Select.Content>
+            {(Object.keys(LAYOUT_PATTERN_LABEL) as LayoutPattern[]).map((k) => (
+              <Select.Item key={k} value={k}>
+                {LAYOUT_PATTERN_LABEL[k]}
+              </Select.Item>
+            ))}
+          </Select.Content>
+        </Select.Root>
+        {(pattern === "scatter" || pattern === "comb") && (
+          <Flex gap="1" align="center">
+            <input
+              type="number"
+              min={1}
+              max={settings.maxTables}
+              value={patternCount}
+              onChange={(e) =>
+                setPatternCount(Math.max(1, Math.floor(Number(e.target.value)) || 1))
+              }
+              style={{ width: 64 }}
+              aria-label={pattern === "comb" ? "長卓の本数" : "卓数"}
+            />
+            <Text size="2" color="gray">
+              {pattern === "comb" ? "本" : "卓"}
+            </Text>
+          </Flex>
+        )}
+        <Button size="2" variant="soft" color="gray" onClick={applyPattern}>
+          パターンで卓を生成
+        </Button>
+        <Text size="1" color="gray">
+          上座は高砂に近い前方です。生成した卓は行列位置を保持します。
+        </Text>
+      </Flex>
+
+      <TakasagoBar guests={guests} settings={settings} />
 
       {warnings.length > 0 && (
         <Card mb="3" className="warning-card">
@@ -491,7 +668,12 @@ export default function Board({
         </Card>
 
         <Flex gap="4" wrap="wrap">
-          {tables.map((table) => (
+          {[...tables]
+            .sort(
+              (a, b) =>
+                (a.row ?? 99) - (b.row ?? 99) || (a.col ?? 99) - (b.col ?? 99),
+            )
+            .map((table) => (
             <Card key={table.id} className="table-card">
               <Flex justify="between" align="center" mb="2" gap="2">
                 <Flex gap="2" align="center">
@@ -504,8 +686,11 @@ export default function Board({
                   >
                     <Select.Trigger />
                     <Select.Content>
-                      <Select.Item value="round">円卓</Select.Item>
-                      <Select.Item value="long">長卓</Select.Item>
+                      {(Object.keys(SHAPE_LABEL) as TableShape[]).map((k) => (
+                        <Select.Item key={k} value={k}>
+                          {SHAPE_LABEL[k]}
+                        </Select.Item>
+                      ))}
                     </Select.Content>
                   </Select.Root>
                   <Select.Root
@@ -522,22 +707,94 @@ export default function Board({
                       <Select.Item value="back">後方</Select.Item>
                     </Select.Content>
                   </Select.Root>
-                  <Select.Root
-                    size="1"
-                    value={String(table.seats)}
-                    onValueChange={(v) =>
-                      updateTable({ ...table, seats: Number(v) })
-                    }
-                  >
-                    <Select.Trigger />
-                    <Select.Content>
-                      {[4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => (
-                        <Select.Item key={n} value={String(n)}>
-                          {n}席
-                        </Select.Item>
-                      ))}
-                    </Select.Content>
-                  </Select.Root>
+                  {table.shape === "long" ? (
+                    <Flex gap="1" align="center">
+                      <Text size="1" color="gray">片側</Text>
+                      <input
+                        type="number"
+                        min={1}
+                        max={15}
+                        value={table.perSide ?? Math.ceil(table.seats / 2)}
+                        aria-label="長卓の片側人数"
+                        style={{ width: 52 }}
+                        onChange={(e) => {
+                          const perSide = Math.min(
+                            15,
+                            Math.max(1, Math.floor(Number(e.target.value)) || 1),
+                          );
+                          updateTable({
+                            ...table,
+                            perSide,
+                            seats: table.oneSide ? perSide : perSide * 2,
+                          });
+                        }}
+                      />
+                      <Text size="1" color="gray">人</Text>
+                      <Select.Root
+                        size="1"
+                        value={table.oneSide ? "one" : "both"}
+                        onValueChange={(v) => {
+                          const perSide =
+                            table.perSide ?? Math.ceil(table.seats / 2);
+                          const oneSide = v === "one";
+                          updateTable({
+                            ...table,
+                            perSide,
+                            oneSide,
+                            seats: oneSide ? perSide : perSide * 2,
+                          });
+                        }}
+                      >
+                        <Select.Trigger aria-label="長卓の着席側" />
+                        <Select.Content>
+                          <Select.Item value="both">両側</Select.Item>
+                          <Select.Item value="one">片側のみ</Select.Item>
+                        </Select.Content>
+                      </Select.Root>
+                    </Flex>
+                  ) : (
+                    <Flex gap="1" align="center">
+                      <Select.Root
+                        size="1"
+                        value={
+                          [6, 8, 10, 12].includes(table.seats)
+                            ? String(table.seats)
+                            : "custom"
+                        }
+                        onValueChange={(v) => {
+                          if (v !== "custom") {
+                            updateTable({ ...table, seats: Number(v) });
+                          }
+                        }}
+                      >
+                        <Select.Trigger aria-label="定員プリセット" />
+                        <Select.Content>
+                          {[6, 8, 10, 12].map((n) => (
+                            <Select.Item key={n} value={String(n)}>
+                              {n}名掛け
+                            </Select.Item>
+                          ))}
+                          <Select.Item value="custom">自由入力</Select.Item>
+                        </Select.Content>
+                      </Select.Root>
+                      <input
+                        type="number"
+                        min={2}
+                        max={30}
+                        value={table.seats}
+                        aria-label="定員"
+                        style={{ width: 52 }}
+                        onChange={(e) => {
+                          const seats = Math.min(
+                            30,
+                            Math.max(2, Math.floor(Number(e.target.value)) || 2),
+                          );
+                          updateTable({ ...table, seats });
+                        }}
+                      />
+                      <Text size="1" color="gray">名</Text>
+                    </Flex>
+                  )}
                 </Flex>
                 <Flex gap="1">
                   <Button
@@ -559,7 +816,7 @@ export default function Board({
                 </Flex>
               </Flex>
 
-              {table.shape === "round" ? (
+              {table.shape !== "long" ? (
                 <RoundTable
                   table={table}
                   plan={plan}
@@ -571,7 +828,11 @@ export default function Board({
                 <Box>
                   <Flex gap="1" wrap="wrap" justify="center" mb="1">
                     {Array.from(
-                      { length: Math.ceil(table.seats / 2) },
+                      {
+                        length: table.oneSide
+                          ? table.seats
+                          : (table.perSide ?? Math.ceil(table.seats / 2)),
+                      },
                       (_, i) => i,
                     ).map((i) => {
                       const sid = seatId(table.id, i);
@@ -596,10 +857,16 @@ export default function Board({
                       {ZONE_LABEL[table.zone]}）
                     </Text>
                   </Box>
+                  {!table.oneSide && (
                   <Flex gap="1" wrap="wrap" justify="center" mt="1">
                     {Array.from(
-                      { length: Math.floor(table.seats / 2) },
-                      (_, i) => Math.ceil(table.seats / 2) + i,
+                      {
+                        length:
+                          table.seats -
+                          (table.perSide ?? Math.ceil(table.seats / 2)),
+                      },
+                      (_, i) =>
+                        (table.perSide ?? Math.ceil(table.seats / 2)) + i,
                     ).map((i) => {
                       const sid = seatId(table.id, i);
                       const gid = plan.assignments[sid];
@@ -617,8 +884,42 @@ export default function Board({
                       );
                     })}
                   </Flex>
+                  )}
                 </Box>
               )}
+
+              {(() => {
+                const extra = Object.keys(plan.assignments)
+                  .filter((sid) => {
+                    const [tid, idx] = sid.split(":");
+                    return tid === table.id && Number(idx) >= table.seats;
+                  })
+                  .sort(
+                    (a, b) =>
+                      Number(a.split(":")[1]) - Number(b.split(":")[1]),
+                  );
+                if (extra.length === 0) return null;
+                return (
+                  <Flex gap="1" wrap="wrap" justify="center" mt="2" align="center">
+                    <Text size="1" color="gray">定員外:</Text>
+                    {extra.map((sid) => {
+                      const gid = plan.assignments[sid];
+                      return (
+                        <Seat
+                          key={sid}
+                          table={table}
+                          index={Number(sid.split(":")[1])}
+                          guest={gid ? guestById.get(gid) : undefined}
+                          fixed={!!plan.fixed[sid]}
+                          reason={gid ? plan.reasons[gid] : undefined}
+                          onToggleFixed={() => toggleFixed(sid)}
+                          onRemove={() => removeFromSeat(sid)}
+                        />
+                      );
+                    })}
+                  </Flex>
+                );
+              })()}
 
               <Flex gap="1" mt="2" wrap="wrap">
                 {Object.entries(plan.assignments)

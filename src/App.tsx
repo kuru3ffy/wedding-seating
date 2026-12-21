@@ -11,17 +11,26 @@ import {
   TextField,
 } from "@radix-ui/themes";
 import type { AppData, Guest, Plan, PrintFormat, PrintMode, TableDef } from "./types";
-import { ATTENDANCE_LABEL, PRINT_MODE_LABEL, ZONE_LABEL } from "./types";
+import {
+  ATTENDANCE_LABEL,
+  PRINT_MODE_LABEL,
+  SHAPE_LABEL,
+  TAKASAGO_LABEL,
+  ZONE_LABEL,
+} from "./types";
 import {
   STORAGE_KEY,
   autoAssign,
   currentWarnings,
+  displayName,
+  getSettings,
   loadData,
   makeBackup,
   parseBackup,
   saveData,
   seedData,
   uid,
+  venueCsv,
 } from "./lib";
 import {
   UnauthorizedError,
@@ -47,6 +56,7 @@ import AccountBar from "./components/AccountBar";
 import GuestPanel from "./components/GuestPanel";
 import Board from "./components/Board";
 import RulesPanel from "./components/RulesPanel";
+import SettingsPanel from "./components/SettingsPanel";
 
 
 /** 印刷用：席の並びのまま表示する静的な座席 */
@@ -66,7 +76,12 @@ function PrintSeat({
     >
       {guest ? (
         <>
-          <div className="print-seat-name">{guest.name}</div>
+          {mode !== "guest" && guest.title && (
+            <div className="print-seat-tags">{guest.title}</div>
+          )}
+          <div className="print-seat-name">
+            {mode === "guest" ? displayName(guest) : guest.name}
+          </div>
           {mode !== "guest" && guest.allergy && (
             <div className="print-seat-note">アレルギー: {guest.allergy}</div>
           )}
@@ -106,13 +121,22 @@ function PrintTableLayout({
     const gid = plan.assignments[`${table.id}:${i}`];
     return gid ? guestById.get(gid) : undefined;
   };
-  if (table.shape === "round") {
+  if (table.shape !== "long") {
     const size = 316;
     const radius = table.seats <= 8 ? 116 : table.seats <= 10 ? 123 : 128;
     const seatWidth = table.seats <= 8 ? 80 : table.seats <= 10 ? 70 : 60;
     return (
       <div className="print-round-wrap" style={{ width: size, height: size }}>
-        <div className="print-round-center">
+        <div
+          className="print-round-center"
+          style={
+            table.shape === "oval"
+              ? { width: 150 }
+              : table.shape === "square"
+                ? { borderRadius: 4 }
+                : undefined
+          }
+        >
           <div className="print-round-name">{table.name}</div>
           {mode !== "guest" && (
             <div className="print-round-sub">
@@ -122,8 +146,10 @@ function PrintTableLayout({
         </div>
         {Array.from({ length: table.seats }, (_, i) => {
           const angle = (2 * Math.PI * i) / table.seats - Math.PI / 2;
-          const x = size / 2 + radius * Math.cos(angle);
-          const y = size / 2 + radius * Math.sin(angle);
+          const rx = table.shape === "oval" ? radius * 1.18 : radius;
+          const ry = table.shape === "oval" ? radius * 0.82 : radius;
+          const x = size / 2 + rx * Math.cos(angle);
+          const y = size / 2 + ry * Math.sin(angle);
           return (
             <div
               key={i}
@@ -141,7 +167,9 @@ function PrintTableLayout({
       </div>
     );
   }
-  const half = Math.ceil(table.seats / 2);
+  const half = table.oneSide
+    ? table.seats
+    : (table.perSide ?? Math.ceil(table.seats / 2));
   const row = (indexes: number[]) => (
     <div className="print-long-row">
       {indexes.map((i) => (
@@ -156,9 +184,8 @@ function PrintTableLayout({
         {table.name}
         {mode !== "guest" ? `（${table.seats}名・${ZONE_LABEL[table.zone]}）` : ""}
       </div>
-      {row(
-        Array.from({ length: table.seats - half }, (_, i) => half + i),
-      )}
+      {!table.oneSide &&
+        row(Array.from({ length: table.seats - half }, (_, i) => half + i))}
     </div>
   );
 }
@@ -389,6 +416,7 @@ export default function App() {
 
   const plan =
     data.plans.find((p) => p.id === data.activePlanId) ?? data.plans[0];
+  const settings = getSettings(data);
 
   const assignedIds = useMemo(
     () => new Set(Object.values(plan.assignments)),
@@ -429,21 +457,30 @@ export default function App() {
   const handleTablesChange = (tables: TableDef[]) => {
     setData((d) => {
       const seatsOf = new Map(tables.map((t) => [t.id, t.seats]));
-      const validSeat = (sid: string) => {
+      const guestOf = new Map(d.guests.map((g) => [g.id, g]));
+      const validSeat = (sid: string, gid?: string) => {
         const [tid, idx] = sid.split(":");
         const seats = seatsOf.get(tid);
-        return seats !== undefined && Number(idx) < seats;
+        if (seats === undefined) return false;
+        if (Number(idx) < seats) return true;
+        // 定員に数えないゲストの追加席は残す
+        const g = gid ? guestOf.get(gid) : undefined;
+        return Boolean(g?.noCount) && Number(idx) < seats + 20;
       };
       const plans = d.plans.map((p) => {
         const assignments = Object.fromEntries(
-          Object.entries(p.assignments).filter(([sid]) => validSeat(sid)),
+          Object.entries(p.assignments).filter(([sid, gid]) =>
+            validSeat(sid, gid),
+          ),
         );
         const seated = new Set(Object.values(assignments));
         return {
           ...p,
           assignments,
           fixed: Object.fromEntries(
-            Object.entries(p.fixed).filter(([sid]) => validSeat(sid)),
+            Object.entries(p.fixed).filter(([sid]) =>
+              validSeat(sid, assignments[sid]),
+            ),
           ),
           reasons: Object.fromEntries(
             Object.entries(p.reasons).filter(([gid]) => seated.has(gid)),
@@ -466,7 +503,7 @@ export default function App() {
     ) {
       return;
     }
-    const result = autoAssign(data.guests, data.tables, data.rules, plan);
+    const result = autoAssign(data.guests, data.tables, data.rules, plan, settings);
     updatePlan({
       ...plan,
       assignments: result.assignments,
@@ -500,6 +537,40 @@ export default function App() {
     if (data.plans.length <= 1) return;
     const rest = data.plans.filter((p) => p.id !== plan.id);
     setData((d) => ({ ...d, plans: rest, activePlanId: rest[0].id }));
+  };
+
+  const addCouple = () => {
+    const mk = (role: "groom" | "bride", name: string): Guest => ({
+      id: uid(),
+      name,
+      kana: "",
+      side: role,
+      tags: [],
+      attendance: "yes",
+      allergy: "",
+      speech: false,
+      memo: "",
+      coupleRole: role,
+      honorific: "off",
+    });
+    setData((d) => {
+      const guests = [...d.guests];
+      if (!guests.some((g) => g.coupleRole === "groom")) guests.push(mk("groom", "新郎"));
+      if (!guests.some((g) => g.coupleRole === "bride")) guests.push(mk("bride", "新婦"));
+      return { ...d, guests };
+    });
+  };
+
+  const downloadVenueCsv = () => {
+    const blob = new Blob(["\uFEFF" + venueCsv(data, plan)], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "venue-seating.csv";
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const guestById = new Map(data.guests.map((g) => [g.id, g]));
@@ -750,6 +821,7 @@ export default function App() {
               <Tabs.Trigger value="board">配置ボード</Tabs.Trigger>
               <Tabs.Trigger value="guests">ゲスト管理</Tabs.Trigger>
               <Tabs.Trigger value="rules">ルール</Tabs.Trigger>
+              <Tabs.Trigger value="settings">式場設定</Tabs.Trigger>
             </Tabs.List>
             <Tabs.Content value="board">
               <Board
@@ -767,6 +839,8 @@ export default function App() {
                 }}
                 onTablesChange={handleTablesChange}
                 onAutoAssign={handleAutoAssign}
+                settings={settings}
+                onVenueCsv={downloadVenueCsv}
               />
             </Tabs.Content>
             <Tabs.Content value="guests">
@@ -774,6 +848,18 @@ export default function App() {
                 guests={data.guests}
                 assignedIds={assignedIds}
                 onChange={handleGuestsChange}
+                maxGuests={settings.maxGuests}
+              />
+            </Tabs.Content>
+            <Tabs.Content value="settings">
+              <SettingsPanel
+                settings={settings}
+                onChange={(next) => setData((d) => ({ ...d, settings: next }))}
+                onAddCouple={addCouple}
+                hasCouple={
+                  data.guests.some((g) => g.coupleRole === "groom") &&
+                  data.guests.some((g) => g.coupleRole === "bride")
+                }
               />
             </Tabs.Content>
             <Tabs.Content value="rules">
@@ -794,9 +880,22 @@ export default function App() {
               ? `（${plan.name}・${PRINT_MODE_LABEL[printMode]}）`
               : ""}
           </Heading>
+          <div className="print-takasago">
+            {settings.takasago === "none"
+              ? "高砂なし"
+              : `${TAKASAGO_LABEL[settings.takasago]}: ${
+                  settings.coupleSwap ? "新婦・新郎" : "新郎・新婦"
+                }${settings.takasagoMembers.length ? `／${settings.takasagoMembers.join("・")}` : ""}`}
+          </div>
           {printFormat === "layout" && (
             <div className="print-layout-grid">
-              {data.tables.map((table) => (
+              {[...data.tables]
+                .sort(
+                  (a, b) =>
+                    (a.row ?? 99) - (b.row ?? 99) ||
+                    (a.col ?? 99) - (b.col ?? 99),
+                )
+                .map((table) => (
                 <div key={table.id} className="print-layout-cell">
                   <PrintTableLayout
                     table={table}
@@ -819,7 +918,7 @@ export default function App() {
                 <Text weight="bold" as="div">
                   {table.name}
                   {printMode !== "guest"
-                    ? `（${table.shape === "round" ? "円卓" : "長卓"}・${ZONE_LABEL[table.zone]}）`
+                    ? `（${SHAPE_LABEL[table.shape]}・${ZONE_LABEL[table.zone]}）`
                     : ""}
                 </Text>
                 <ol>
@@ -830,12 +929,13 @@ export default function App() {
                       );
                     }
                     if (printMode === "guest") {
-                      return <li key={i}>{g.name}</li>;
+                      return <li key={i}>{displayName(g)}</li>;
                     }
                     if (printMode === "staff") {
                       return (
                         <li key={i}>
-                          {g.name}
+                          {g.title ? `${g.title} ` : ""}
+                          {displayName(g)}
                           {g.allergy ? (
                             <strong>（アレルギー: {g.allergy}）</strong>
                           ) : (
@@ -850,7 +950,8 @@ export default function App() {
                     }
                     return (
                       <li key={i}>
-                        {g.name}
+                        {g.title ? `${g.title} ` : ""}
+                        {displayName(g)}
                         {g.tags.length > 0
                           ? `（${g.tags.map((t) => `#${t}`).join(" ")}）`
                           : ""}

@@ -1,4 +1,5 @@
 import type { AppData } from "./types";
+import { normalizeData } from "./lib";
 
 /**
  * バックエンドAPIとの同期。
@@ -39,7 +40,7 @@ export async function fetchRemoteData(): Promise<AppData | null> {
   if (res.status === 401) throw new UnauthorizedError("unauthorized");
   if (!res.ok) throw new Error(`fetch failed: ${res.status}`);
   const body = (await res.json()) as { data: AppData };
-  return body.data;
+  return body.data ? normalizeData(body.data) : null;
 }
 
 export async function pushRemoteData(data: AppData): Promise<void> {
@@ -136,8 +137,11 @@ export function createProject(name: string): Promise<ProjectSummary> {
   });
 }
 
-export function fetchProject(id: string): Promise<ProjectDetail> {
-  return v2Fetch<ProjectDetail>(`/api/v2/projects/${encodeURIComponent(id)}`);
+export async function fetchProject(id: string): Promise<ProjectDetail> {
+  const proj = await v2Fetch<ProjectDetail>(
+    `/api/v2/projects/${encodeURIComponent(id)}`,
+  );
+  return { ...proj, data: proj.data ? normalizeData(proj.data) : null };
 }
 
 export async function pushProjectData(
