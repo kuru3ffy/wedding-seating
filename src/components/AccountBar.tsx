@@ -40,6 +40,7 @@ export default function AccountBar(props: Props) {
   const [newName, setNewName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<"editor" | "viewer">("editor");
+  const [copied, setCopied] = useState(false);
 
   const loggedIn = props.me !== null;
 
@@ -89,6 +90,14 @@ export default function AccountBar(props: Props) {
   }
 
   const isOwner = props.activeRole === "owner";
+
+  const activeProjectName = props.projects.find(
+    (p) => p.id === props.activeProjectId,
+  )?.name;
+  const inviteMessage = activeProjectName
+    ? `席次シミュレーターの『${activeProjectName}』に招待したよ！下のリンクを開いて、招待したメールアドレスのGoogleアカウントでログインしてね。\nhttps://kuru3ffy.github.io/wedding-seating/`
+    : "席次シミュレーターに招待したよ！下のリンクを開いて、招待したメールアドレスのGoogleアカウントでログインしてね。\nhttps://kuru3ffy.github.io/wedding-seating/";
+  const canShare = typeof navigator !== "undefined" && "share" in navigator;
 
   return (
     <Box className="no-print account-bar" mb="3">
@@ -197,6 +206,60 @@ export default function AccountBar(props: Props) {
             >
               招待する
             </Button>
+          </Flex>
+          <Flex gap="2" align="center" wrap="wrap" mt="2">
+            <Text size="2" weight="bold">
+              招待メッセージを送る:
+            </Text>
+            <Button
+              size="2"
+              variant="soft"
+              color="gray"
+              onClick={() =>
+                window.open(
+                  `https://line.me/R/share?text=${encodeURIComponent(inviteMessage)}`,
+                  "_blank",
+                  "noopener,noreferrer",
+                )
+              }
+            >
+              LINEで送る
+            </Button>
+            <Button
+              size="2"
+              variant="soft"
+              color="gray"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(inviteMessage);
+                  setCopied(true);
+                  window.setTimeout(() => setCopied(false), 2000);
+                } catch {
+                  setCopied(false);
+                }
+              }}
+            >
+              メッセージをコピー
+            </Button>
+            {canShare && (
+              <Button
+                size="2"
+                variant="soft"
+                color="gray"
+                onClick={() => {
+                  navigator
+                    .share({ text: inviteMessage })
+                    .catch(() => undefined);
+                }}
+              >
+                シェア
+              </Button>
+            )}
+            {copied && (
+              <Text size="1" color="gray">
+                コピーしました
+              </Text>
+            )}
           </Flex>
           {props.members.length > 0 && (
             <Box mt="2">
