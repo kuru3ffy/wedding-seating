@@ -887,15 +887,38 @@ export default function App() {
                   settings.coupleSwap ? "新婦・新郎" : "新郎・新婦"
                 }${settings.takasagoMembers.length ? `／${settings.takasagoMembers.join("・")}` : ""}`}
           </div>
-          {printFormat === "layout" && (
-            <div className="print-layout-grid">
-              {[...data.tables]
-                .sort(
-                  (a, b) =>
-                    (a.row ?? 99) - (b.row ?? 99) ||
-                    (a.col ?? 99) - (b.col ?? 99),
-                )
-                .map((table) => (
+          {printFormat === "layout" &&
+            (() => {
+              const positioned = data.tables.filter(
+                (t) => t.row !== undefined && t.col !== undefined,
+              );
+              const unpositioned = data.tables.filter(
+                (t) => t.row === undefined || t.col === undefined,
+              );
+              const cols =
+                positioned.length > 0
+                  ? Math.max(...positioned.map((t) => t.col ?? 0)) + 1
+                  : 0;
+              const rows =
+                positioned.length > 0
+                  ? Math.max(...positioned.map((t) => t.row ?? 0)) + 1
+                  : 0;
+              // A4横向き・余白10mmの印刷可能域（約1047×718px）から
+              // 見出しと高砂分を引いた範囲に収まるよう縮小する
+              const cellW = 340;
+              const cellH = 340;
+              const zoom =
+                cols > 0
+                  ? Math.max(
+                      0.35,
+                      Math.min(
+                        1,
+                        1040 / (cols * cellW + (cols - 1) * 24),
+                        620 / (rows * cellH + (rows - 1) * 20),
+                      ),
+                    )
+                  : 1;
+              const cell = (table: TableDef) => (
                 <div key={table.id} className="print-layout-cell">
                   <PrintTableLayout
                     table={table}
@@ -904,11 +927,47 @@ export default function App() {
                     mode={printMode}
                   />
                 </div>
-              ))}
-            </div>
-          )}
-          {printFormat === "list" &&
-            data.tables.map((table) => {
+              );
+              return (
+                <>
+                  {cols > 0 && (
+                    <div
+                      className="print-layout-grid"
+                      style={{
+                        gridTemplateColumns: `repeat(${cols}, ${cellW}px)`,
+                        zoom,
+                      }}
+                    >
+                      {positioned.map((table) => (
+                        <div
+                          key={table.id}
+                          className="print-layout-cell"
+                          style={{
+                            gridRow: (table.row ?? 0) + 1,
+                            gridColumn: (table.col ?? 0) + 1,
+                          }}
+                        >
+                          <PrintTableLayout
+                            table={table}
+                            plan={plan}
+                            guestById={guestById}
+                            mode={printMode}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {unpositioned.length > 0 && (
+                    <div className="print-layout-flow">
+                      {unpositioned.map(cell)}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+          {printFormat === "list" && (
+            <div className="print-list">
+              {data.tables.map((table) => {
             const seated = Array.from({ length: table.seats }, (_, i) => {
               const gid = plan.assignments[`${table.id}:${i}`];
               return gid ? guestById.get(gid) : undefined;
@@ -964,7 +1023,9 @@ export default function App() {
                 </ol>
               </Box>
             );
-          })}
+              })}
+            </div>
+          )}
           {printMode !== "guest" &&
             (() => {
               const seatedIds = new Set(Object.values(plan.assignments));
