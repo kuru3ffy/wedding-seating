@@ -503,23 +503,15 @@ export default function Board({
             size="2"
             variant="soft"
             color="gray"
-            onClick={() => {
-              if (
-                window.confirm(
-                  "この配置案の座席をすべて空に戻します。ゲスト・卓・ルールは残ります。よろしいですか？",
-                )
-              ) {
-                onPlanChange({
-                  ...plan,
-                  assignments: {},
-                  fixed: {},
-                  reasons: {},
-                });
-              }
-            }}
+            onClick={() => window.print()}
           >
-            配置をリセット
+            印刷 / PDF
           </Button>
+        </Flex>
+      </Flex>
+      <details className="fold" style={{ marginTop: 0, marginBottom: 12 }}>
+        <summary>印刷の種類・形式、CSV出力、配置のリセット</summary>
+        <Flex className="fold-body" gap="2" align="center" wrap="wrap">
           <Select.Root
             size="2"
             value={printMode}
@@ -552,14 +544,6 @@ export default function Board({
             size="2"
             variant="soft"
             color="gray"
-            onClick={() => window.print()}
-          >
-            印刷 / PDF
-          </Button>
-          <Button
-            size="2"
-            variant="soft"
-            color="gray"
             onClick={() => {
               const csv = seatsToCsv(
                 { guests, tables, plans: [plan], activePlanId: plan.id, rules: [] },
@@ -581,10 +565,33 @@ export default function Board({
           <Button size="2" variant="soft" color="gray" onClick={onVenueCsv}>
             式場提出CSV
           </Button>
+          <Button
+            size="2"
+            variant="soft"
+            color="gray"
+            onClick={() => {
+              if (
+                window.confirm(
+                  "この配置案の座席をすべて空に戻します。ゲスト・卓・ルールは残ります。よろしいですか？",
+                )
+              ) {
+                onPlanChange({
+                  ...plan,
+                  assignments: {},
+                  fixed: {},
+                  reasons: {},
+                });
+              }
+            }}
+          >
+            配置をリセット
+          </Button>
         </Flex>
-      </Flex>
+      </details>
 
-      <Flex gap="2" align="center" wrap="wrap" mb="3">
+      <details className="fold" style={{ marginTop: 0, marginBottom: 12 }}>
+        <summary>配置パターンで卓を作り直す</summary>
+        <Flex className="fold-body" gap="2" align="center" wrap="wrap">
         <Text size="2" weight="bold">配置パターン:</Text>
         <Select.Root
           size="2"
@@ -624,7 +631,8 @@ export default function Board({
         <Text size="1" color="gray">
           上座は高砂に近い前方です。生成した卓は行列位置を保持します。
         </Text>
-      </Flex>
+        </Flex>
+      </details>
 
       <TakasagoBar guests={guests} settings={settings} />
 
@@ -675,7 +683,9 @@ export default function Board({
             )
             .map((table) => (
             <Card key={table.id} className="table-card">
-              <Flex justify="between" align="center" mb="2" gap="2">
+              <details className="fold fold-plain">
+                <summary>{table.name}の設定</summary>
+              <Flex justify="between" align="center" mb="2" gap="2" wrap="wrap" className="fold-body">
                 <Flex gap="2" align="center">
                   <Select.Root
                     size="1"
@@ -815,6 +825,7 @@ export default function Board({
                   </Button>
                 </Flex>
               </Flex>
+              </details>
 
               {table.shape !== "long" ? (
                 <RoundTable

@@ -611,13 +611,15 @@ export default function App() {
         )}
 
         {apiEnabled && !me && (
-          <Flex
-            className="no-print"
-            gap="2"
-            align="center"
-            wrap="wrap"
-            mb="3"
+          <details
+            className="fold no-print"
+            style={{ marginBottom: 12 }}
+            {...(authError ? { open: true } : {})}
           >
+            <summary>
+              サーバー同期（合言葉）{authError ? " ― 同期できていません" : ""}
+            </summary>
+            <Flex className="fold-body" gap="2" align="center" wrap="wrap">
             {showTokenForm || authError ? (
               <>
                 <Text size="2" weight="bold">
@@ -672,7 +674,8 @@ export default function App() {
                 合言葉が違うため、サーバーと同期できていません。
               </Text>
             )}
-          </Flex>
+            </Flex>
+          </details>
         )}
 
         {saveError && (
@@ -725,6 +728,14 @@ export default function App() {
               ))}
             </Select.Content>
           </Select.Root>
+          <Text size="2" color="gray">
+            配置済み {assignedIds.size} / 出席予定{" "}
+            {data.guests.filter((g) => g.attendance !== "no").length} 人
+          </Text>
+        </Flex>
+        <details className="fold no-print" style={{ marginBottom: 16 }}>
+          <summary>配置案・バックアップ</summary>
+          <Flex className="fold-body" gap="2" align="center" wrap="wrap">
           <Button size="2" variant="soft" color="gray" onClick={addPlan}>
             ＋ 新しい案
           </Button>
@@ -809,11 +820,8 @@ export default function App() {
           >
             初期状態に戻す
           </Button>
-          <Text size="2" color="gray">
-            配置済み {assignedIds.size} / 出席予定{" "}
-            {data.guests.filter((g) => g.attendance !== "no").length} 人
-          </Text>
-        </Flex>
+          </Flex>
+        </details>
 
         <Box className="no-print">
           <Tabs.Root defaultValue="board">

@@ -408,3 +408,155 @@ body {
   font-family: "Shippori Mincho", serif;
   font-weight: 700;
 }
+
+/* 折りたたみ（細かい設定の入口）: 罫線と文字だけ */
+.fold {
+  border-top: 1px solid var(--hairline);
+  margin-top: 10px;
+}
+.fold > summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 10px 2px;
+  font-size: 14px;
+  color: #6b625c;
+  user-select: none;
+}
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+.fold > summary::before {
+  content: "＋ ";
+  color: var(--beni);
+  font-weight: 700;
+}
+.fold[open] > summary::before {
+  content: "－ ";
+}
+.fold > summary:hover {
+  color: var(--ink);
+}
+.fold-body {
+  padding: 2px 2px 12px;
+}
+/* 卓カード内の設定折りたたみは罫線なしで控えめに */
+.fold-plain {
+  border-top: none;
+  margin-top: 0;
+}
+.fold-plain > summary {
+  padding: 6px 2px;
+  font-size: 13px;
+}
+
+/* 卓カード: 画面幅いっぱいに広がりすぎない */
+.table-card {
+  flex: 1 1 340px;
+  max-width: 640px;
+  min-width: 0;
+}
+
+/* タブ: 横スクロールで圧迫しない */
+.rt-TabsList {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.rt-TabsList::-webkit-scrollbar {
+  display: none;
+}
+.rt-TabsTrigger {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* スマホ: 見る・ちょっと直す中心 */
+@media (max-width: 768px) {
+  .app-header {
+    padding: 16px 0 10px;
+    margin-bottom: 12px;
+  }
+  /* タップ領域を確保 */
+  .rt-Button {
+    min-height: 40px;
+  }
+  .rt-TabsTrigger {
+    min-height: 44px;
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .rt-SelectTrigger,
+  .rt-TextFieldRoot {
+    min-height: 40px;
+  }
+  .fold > summary {
+    padding: 12px 2px;
+  }
+  .seat-btn {
+    padding: 6px 8px;
+    font-size: 11px;
+  }
+  .guest-chip {
+    padding: 8px 10px !important;
+  }
+  /* iOSの入力時ズーム防止 */
+  input[type="number"],
+  input[type="text"],
+  input[type="email"],
+  input[type="password"] {
+    font-size: 16px;
+  }
+  .table-card {
+    flex-basis: 100%;
+    max-width: 100%;
+  }
+  /* 円卓（316px固定）を画面幅に合わせて縮小 */
+  .round-table-wrap {
+    zoom: 0.92;
+  }
+}
+@media (max-width: 430px) {
+  .round-table-wrap {
+    zoom: 0.88;
+  }
+}
+@media (max-width: 390px) {
+  .round-table-wrap {
+    zoom: 0.82;
+  }
+}
+@media (max-width: 360px) {
+  .round-table-wrap {
+    zoom: 0.76;
+  }
+}
+
+/* 招待シェア: 公式LINEボタン画像と高さ・角丸を揃える */
+.share-btn {
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--sheet);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+.share-btn:hover {
+  background: #fdf6f3;
+}
+.line-share-btn {
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  line-height: 0;
+  height: 36px;
+}
+.line-share-btn img {
+  height: 36px;
+  display: block;
+}

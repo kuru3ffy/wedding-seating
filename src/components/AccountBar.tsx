@@ -118,32 +118,47 @@ export default function AccountBar(props: Props) {
             ))}
           </Select.Content>
         </Select.Root>
-        <TextField.Root
-          size="2"
-          placeholder="新しいプロジェクト名"
-          value={newName}
-          onChange={(e) => setNewName(e.target.value)}
-          style={{ minWidth: 180 }}
-        />
-        <Button
-          size="2"
-          variant="soft"
-          color="gray"
-          disabled={newName.trim() === ""}
-          onClick={() => {
-            props.onCreateProject(newName.trim());
-            setNewName("");
-          }}
-        >
-          ＋ 作成
-        </Button>
         <Text size="2" color="gray">
           {props.me?.name ? `${props.me.name}（${props.me.email}）` : props.me?.email}
         </Text>
-        <Button size="2" variant="ghost" color="gray" onClick={props.onLogout}>
-          ログアウト
-        </Button>
       </Flex>
+
+      {props.activeProjectId && props.activeRole === "viewer" && (
+        <Text size="2" color="red" as="div" mt="2">
+          閲覧のみのプロジェクトです。変更は保存されません。
+        </Text>
+      )}
+
+      <details
+        className="fold"
+        {...(props.projects.length === 0 ? { open: true } : {})}
+      >
+        <summary>プロジェクト・招待の設定</summary>
+        <Box className="fold-body">
+          <Flex gap="2" align="center" wrap="wrap">
+            <TextField.Root
+              size="2"
+              placeholder="新しいプロジェクト名"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              style={{ minWidth: 180 }}
+            />
+            <Button
+              size="2"
+              variant="soft"
+              color="gray"
+              disabled={newName.trim() === ""}
+              onClick={() => {
+                props.onCreateProject(newName.trim());
+                setNewName("");
+              }}
+            >
+              ＋ プロジェクト作成
+            </Button>
+            <Button size="2" variant="ghost" color="gray" onClick={props.onLogout}>
+              ログアウト
+            </Button>
+          </Flex>
 
       {props.canMigrateLegacy && (
         <Flex gap="2" align="center" wrap="wrap" mt="2">
@@ -162,12 +177,6 @@ export default function AccountBar(props: Props) {
             </Text>
           )}
         </Flex>
-      )}
-
-      {props.activeProjectId && props.activeRole === "viewer" && (
-        <Text size="2" color="red" as="div" mt="2">
-          閲覧のみのプロジェクトです。変更は保存されません。
-        </Text>
       )}
 
       {props.activeProjectId && isOwner && (
@@ -214,13 +223,7 @@ export default function AccountBar(props: Props) {
             <button
               type="button"
               aria-label="LINEで送る"
-              style={{
-                border: "none",
-                background: "none",
-                padding: 0,
-                cursor: "pointer",
-                lineHeight: 0,
-              }}
+              className="line-share-btn"
               onClick={() =>
                 window.open(
                   `https://line.me/R/share?text=${encodeURIComponent(inviteMessage)}`,
@@ -232,13 +235,11 @@ export default function AccountBar(props: Props) {
               <img
                 src={`${import.meta.env.BASE_URL}line-share.png`}
                 alt="LINEで送る"
-                height={28}
               />
             </button>
-            <Button
-              size="2"
-              variant="soft"
-              color="gray"
+            <button
+              type="button"
+              className="share-btn"
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(inviteMessage);
@@ -250,12 +251,11 @@ export default function AccountBar(props: Props) {
               }}
             >
               メッセージをコピー
-            </Button>
+            </button>
             {canShare && (
-              <Button
-                size="2"
-                variant="soft"
-                color="gray"
+              <button
+                type="button"
+                className="share-btn"
                 onClick={() => {
                   navigator
                     .share({ text: inviteMessage })
@@ -263,8 +263,30 @@ export default function AccountBar(props: Props) {
                 }}
               >
                 シェア
-              </Button>
+              </button>
             )}
+            <button
+              type="button"
+              className="share-btn"
+              onClick={() => {
+                window.location.href = `mailto:?subject=${encodeURIComponent(
+                  "席次シミュレーターへの招待",
+                )}&body=${encodeURIComponent(inviteMessage)}`;
+              }}
+            >
+              メールで送る
+            </button>
+            <button
+              type="button"
+              className="share-btn"
+              onClick={() => {
+                window.location.href = `sms:?&body=${encodeURIComponent(
+                  inviteMessage,
+                )}`;
+              }}
+            >
+              SMSで送る
+            </button>
             {copied && (
               <Text size="1" color="gray">
                 コピーしました
@@ -300,6 +322,8 @@ export default function AccountBar(props: Props) {
           )}
         </Box>
       )}
+        </Box>
+      </details>
     </Box>
   );
 }

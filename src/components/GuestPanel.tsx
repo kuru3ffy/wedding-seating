@@ -136,16 +136,7 @@ export default function GuestPanel({ guests, onChange, assignedIds, maxGuests }:
           <Button size="2" onClick={openNew}>
             ＋ ゲスト追加
           </Button>
-          <Button size="2" variant="soft" onClick={exportCsv}>
-            CSV出力
-          </Button>
-          <Button
-            size="2"
-            variant="soft"
-            onClick={() => fileRef.current?.click()}
-          >
-            CSV取込
-          </Button>
+
           <input
             ref={fileRef}
             type="file"
@@ -159,6 +150,22 @@ export default function GuestPanel({ guests, onChange, assignedIds, maxGuests }:
           />
         </Flex>
       </Flex>
+
+      <details className="fold" style={{ marginTop: 0, marginBottom: 12 }}>
+        <summary>CSVで入出力</summary>
+        <Flex className="fold-body" gap="2" wrap="wrap">
+          <Button size="2" variant="soft" onClick={exportCsv}>
+            CSV出力
+          </Button>
+          <Button
+            size="2"
+            variant="soft"
+            onClick={() => fileRef.current?.click()}
+          >
+            CSV取込
+          </Button>
+        </Flex>
+      </details>
 
       {importMsg && (
         <Text size="2" color="gray" as="div" mb="2">
