@@ -2,13 +2,22 @@ import type {
   AppData,
   CareFlag,
   Guest,
+  HistoryEntry,
   PairRule,
   Plan,
   Settings,
   TableDef,
   TableShape,
 } from "./types";
-import { DEFAULT_SETTINGS, MAX_GUESTS, MAX_TABLES, seatId } from "./types";
+import {
+  DEFAULT_SETTINGS,
+  MAX_GUESTS,
+  MAX_HISTORY,
+  MAX_TABLES,
+  SHAPE_LABEL,
+  ZONE_LABEL,
+  seatId,
+} from "./types";
 
 export const uid = () =>
   Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
@@ -130,7 +139,280 @@ export function normalizeData(d: AppData): AppData {
     shape: SHAPES.includes(t.shape) ? t.shape : ("round" as TableShape),
     seats: Math.min(30, Math.max(1, Math.floor(t.seats) || 8)),
   }));
-  return { ...d, guests, tables, rules: d.rules ?? [], settings };
+  const history = normalizeHistory(d.history);
+  return { ...d, guests, tables, rules: d.rules ?? [], settings, history };
+}
+
+/** 変更履歴を検証し、直近 MAX_HISTORY 件に切り詰める（旧データは空配列） */
+export function normalizeHistory(raw: unknown): HistoryEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const out: HistoryEntry[] = [];
+  for (const e of raw) {
+    if (
+      e &&
+      typeof e === "object" &&
+      typeof (e as HistoryEntry).at === "string" &&
+      typeof (e as HistoryEntry).message === "string"
+    ) {
+      const entry = e as HistoryEntry;
+      out.push({
+        id: typeof entry.id === "string" ? entry.id : uid(),
+        at: entry.at,
+        actor: typeof entry.actor === "string" ? entry.actor : "自分",
+        message: entry.message.slice(0, 200),
+        key: typeof entry.key === "string" ? entry.key : undefined,
+      });
+    }
+  }
+  return out.slice(-MAX_HISTORY);
+}
+
+/* ---------- 変更履歴 ---------- */
+
+export interface HistoryMessage {
+  message: string;
+  /** 連続変更を1件にまとめるキー */
+  key?: string;
+}
+
+/** 同じキーの連続変更をまとめる時間窓（ミリ秒） */
+const COALESCE_WINDOW_MS = 90_000;
+
+/**
+ * 履歴メッセージをデータへ追記する。
+ * 直近の履歴と同じキー・同じ変更者で時間窓内なら、その1件を上書きする
+ * （数値入力やテキスト入力の途中経過で履歴が溢れないように）。
+ */
+export function appendHistory(
+  data: AppData,
+  messages: HistoryMessage[],
+  actor: string,
+  now: Date = new Date(),
+): AppData {
+  if (messages.length === 0) return data;
+  const history = [...(data.history ?? [])];
+  for (const m of messages) {
+    const last = history[history.length - 1];
+    if (
+      m.key &&
+      last &&
+      last.key === m.key &&
+      last.actor === actor &&
+      now.getTime() - Date.parse(last.at) < COALESCE_WINDOW_MS
+    ) {
+      history[history.length - 1] = {
+        ...last,
+        at: now.toISOString(),
+        message: m.message,
+      };
+    } else {
+      history.push({
+        id: uid(),
+        at: now.toISOString(),
+        actor,
+        message: m.message,
+        key: m.key,
+      });
+    }
+  }
+  return { ...data, history: history.slice(-MAX_HISTORY) };
+}
+
+const sameJson = (a: unknown, b: unknown) =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * 変更前後のデータ差分から履歴メッセージを作る。
+ * ドラッグ確定・保存ボタン等の確定時のみ呼ばれる前提。
+ * 大量変更（CSV取込・配置リセット等）は件数でまとめる。
+ */
+export function diffHistoryMessages(
+  prev: AppData,
+  next: AppData,
+): HistoryMessage[] {
+  const out: HistoryMessage[] = [];
+  const prevGuests = new Map(prev.guests.map((g) => [g.id, g]));
+  const nextGuests = new Map(next.guests.map((g) => [g.id, g]));
+  const prevTables = new Map(prev.tables.map((t) => [t.id, t]));
+  const nextTables = new Map(next.tables.map((t) => [t.id, t]));
+  const tableNameOf = (tid: string) =>
+    nextTables.get(tid)?.name ?? prevTables.get(tid)?.name ?? "卓";
+
+  // ゲストの追加・削除・編集
+  const addedGuests = next.guests.filter((g) => !prevGuests.has(g.id));
+  const removedGuests = prev.guests.filter((g) => !nextGuests.has(g.id));
+  if (addedGuests.length > 3) {
+    out.push({ message: `ゲストを${addedGuests.length}人追加` });
+  } else {
+    for (const g of addedGuests) {
+      out.push({ message: `ゲスト「${g.name}」を追加` });
+    }
+  }
+  if (removedGuests.length > 3) {
+    out.push({ message: `ゲストを${removedGuests.length}人削除` });
+  } else {
+    for (const g of removedGuests) {
+      out.push({ message: `ゲスト「${g.name}」を削除` });
+    }
+  }
+  for (const g of next.guests) {
+    const before = prevGuests.get(g.id);
+    if (!before || sameJson(before, g)) continue;
+    out.push({
+      message:
+        before.name !== g.name
+          ? `ゲスト「${before.name}」を「${g.name}」に編集`
+          : `ゲスト「${g.name}」を編集`,
+      key: `guest-edit:${g.id}`,
+    });
+  }
+
+  // 卓の追加・削除・設定変更（パターン生成は作り直しとしてまとめる）
+  const addedTables = next.tables.filter((t) => !prevTables.has(t.id));
+  const removedTables = prev.tables.filter((t) => !nextTables.has(t.id));
+  const rebuilt = addedTables.length >= 2 && removedTables.length >= 2;
+  if (rebuilt) {
+    out.push({
+      message: `配置パターンで卓を作り直し（${next.tables.length}卓）`,
+    });
+  } else {
+    for (const t of addedTables) {
+      out.push({ message: `${t.name}を追加` });
+    }
+    for (const t of removedTables) {
+      out.push({ message: `${t.name}を削除` });
+    }
+  }
+  for (const t of next.tables) {
+    const before = prevTables.get(t.id);
+    if (!before || sameJson(before, t)) continue;
+    out.push({
+      message: `${t.name}の設定を変更（${SHAPE_LABEL[t.shape]}・${t.seats}名・${ZONE_LABEL[t.zone]}）`,
+      key: `table:${t.id}`,
+    });
+  }
+
+  // 配置案の作成・削除・切替
+  const prevPlans = new Map(prev.plans.map((p) => [p.id, p]));
+  const nextPlans = new Map(next.plans.map((p) => [p.id, p]));
+  let planSetChanged = false;
+  for (const p of next.plans) {
+    if (!prevPlans.has(p.id)) {
+      out.push({ message: `配置案「${p.name}」を作成` });
+      planSetChanged = true;
+    }
+  }
+  for (const p of prev.plans) {
+    if (!nextPlans.has(p.id)) {
+      out.push({ message: `配置案「${p.name}」を削除` });
+      planSetChanged = true;
+    }
+  }
+  if (!planSetChanged && prev.activePlanId !== next.activePlanId) {
+    const p = nextPlans.get(next.activePlanId);
+    if (p) out.push({ message: `配置案を「${p.name}」に切替` });
+  }
+
+  // 席の割当・移動・固定（両方に存在する配置案のみ。
+  // ゲスト削除・卓削除に伴う割当の掃除は数えない）
+  const removedGuestIds = new Set(removedGuests.map((g) => g.id));
+  const removedTableIds = new Set(removedTables.map((t) => t.id));
+  for (const plan of next.plans) {
+    const before = prevPlans.get(plan.id);
+    if (!before) continue;
+    const seatOf = (assignments: Record<string, string>) => {
+      const m = new Map<string, string>();
+      for (const [sid, gid] of Object.entries(assignments)) m.set(gid, sid);
+      return m;
+    };
+    const prevSeat = seatOf(before.assignments);
+    const nextSeat = seatOf(plan.assignments);
+    const moves: HistoryMessage[] = [];
+    const guestIds = new Set([...prevSeat.keys(), ...nextSeat.keys()]);
+    for (const gid of guestIds) {
+      if (removedGuestIds.has(gid)) continue;
+      const from = prevSeat.get(gid);
+      const to = nextSeat.get(gid);
+      if (from === to) continue;
+      if (from && removedTableIds.has(from.split(":")[0])) continue;
+      const name = nextGuests.get(gid)?.name ?? prevGuests.get(gid)?.name;
+      if (!name) continue;
+      if (!from && to) {
+        moves.push({
+          message: `${name}さんを${tableNameOf(to.split(":")[0])}に配置`,
+        });
+      } else if (from && !to) {
+        moves.push({ message: `${name}さんを未配置に戻す` });
+      } else if (from && to) {
+        const fromTable = tableNameOf(from.split(":")[0]);
+        const toTable = tableNameOf(to.split(":")[0]);
+        moves.push({
+          message:
+            fromTable === toTable
+              ? `${name}さんの席を${toTable}内で移動`
+              : `${name}さんを${fromTable}から${toTable}へ移動`,
+        });
+      }
+    }
+    if (moves.length > 3) {
+      out.push({
+        message: `「${plan.name}」の座席配置を変更（${moves.length}人）`,
+      });
+    } else {
+      out.push(...moves);
+    }
+    // 固定・固定解除
+    const fixedSeats = new Set([
+      ...Object.keys(before.fixed),
+      ...Object.keys(plan.fixed),
+    ]);
+    for (const sid of fixedSeats) {
+      const was = Boolean(before.fixed[sid]);
+      const is = Boolean(plan.fixed[sid]);
+      if (was === is) continue;
+      const gid = plan.assignments[sid] ?? before.assignments[sid];
+      const name = gid
+        ? (nextGuests.get(gid)?.name ?? prevGuests.get(gid)?.name)
+        : undefined;
+      if (!name || (gid && removedGuestIds.has(gid))) continue;
+      if (removedTableIds.has(sid.split(":")[0])) continue;
+      out.push({
+        message: is
+          ? `${name}さんの席を固定`
+          : `${name}さんの席の固定を解除`,
+      });
+    }
+  }
+
+  // ルールの追加・削除（ゲスト削除に伴う掃除は数えない）
+  const prevRules = new Map(prev.rules.map((r) => [r.id, r]));
+  const nextRules = new Map(next.rules.map((r) => [r.id, r]));
+  const ruleLabel = (r: PairRule) => {
+    const a = nextGuests.get(r.a)?.name ?? prevGuests.get(r.a)?.name ?? "?";
+    const b = nextGuests.get(r.b)?.name ?? prevGuests.get(r.b)?.name ?? "?";
+    return `${a}さんと${b}さん（${r.kind === "ng" ? "NG" : "推奨"}）`;
+  };
+  for (const r of next.rules) {
+    if (!prevRules.has(r.id)) {
+      out.push({ message: `ルールを追加: ${ruleLabel(r)}` });
+    }
+  }
+  for (const r of prev.rules) {
+    if (
+      !nextRules.has(r.id) &&
+      !removedGuestIds.has(r.a) &&
+      !removedGuestIds.has(r.b)
+    ) {
+      out.push({ message: `ルールを削除: ${ruleLabel(r)}` });
+    }
+  }
+
+  // 式場設定の変更（入力途中はキーでまとめる）
+  if (!sameJson(getSettings(prev), getSettings(next))) {
+    out.push({ message: "式場設定を変更", key: "settings" });
+  }
+
+  return out.slice(0, 10);
 }
 
 /** 敬称を付けるかどうか。両親・未婚兄弟姉妹の肩書きでは付けない */
@@ -307,6 +589,7 @@ export function parseBackup(text: string): AppData | null {
     settings: isRecord(d.settings)
       ? (d.settings as unknown as Settings)
       : undefined,
+    history: normalizeHistory(d.history),
   });
 }
 

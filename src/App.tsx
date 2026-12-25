@@ -20,8 +20,10 @@ import {
 } from "./types";
 import {
   STORAGE_KEY,
+  appendHistory,
   autoAssign,
   currentWarnings,
+  diffHistoryMessages,
   displayName,
   getSettings,
   loadData,
@@ -32,6 +34,7 @@ import {
   uid,
   venueCsv,
 } from "./lib";
+import type { HistoryMessage } from "./lib";
 import {
   UnauthorizedError,
   apiEnabled,
@@ -213,6 +216,23 @@ export default function App() {
   // 選択中プロジェクトのサーバー側データが空かどうか（合言葉データ引き継ぎ用）
   const [projectEmpty, setProjectEmpty] = useState(false);
 
+  /**
+   * ユーザー操作によるデータ変更を、変更履歴付きで適用する。
+   * explicit を渡すと差分検出の代わりにその文面を記録する（自動配置など）。
+   * サーバー・他タブからの読み込みには使わない（履歴を二重に付けない）。
+   */
+  const commit = (
+    updater: (d: AppData) => AppData,
+    explicit?: HistoryMessage[],
+  ) => {
+    const actor = me?.name || me?.email || "自分";
+    setData((d) => {
+      const next = updater(d);
+      const messages = explicit ?? diffHistoryMessages(d, next);
+      return appendHistory(next, messages, actor);
+    });
+  };
+
   const expireSession = () => {
     setIdToken("");
     setMe(null);
@@ -320,7 +340,7 @@ export default function App() {
       })
       .then((legacy) => {
         if (!legacy) return;
-        setData(legacy);
+        commit(() => legacy, [{ message: "合言葉データを引き継ぎ" }]);
         setAutoWarnings([]);
         setProjectEmpty(false);
       })
@@ -428,16 +448,19 @@ export default function App() {
     return [...autoWarnings, ...w.filter((x) => !autoWarnings.includes(x))];
   }, [data, plan, autoWarnings]);
 
-  const updatePlan = (p: Plan) => {
-    setData((d) => ({
-      ...d,
-      plans: d.plans.map((x) => (x.id === p.id ? p : x)),
-    }));
+  const updatePlan = (p: Plan, explicit?: HistoryMessage[]) => {
+    commit(
+      (d) => ({
+        ...d,
+        plans: d.plans.map((x) => (x.id === p.id ? p : x)),
+      }),
+      explicit,
+    );
   };
 
   /** ゲスト変更時、削除されたゲストの配置・理由・ルールを掃除する */
   const handleGuestsChange = (guests: Guest[]) => {
-    setData((d) => {
+    commit((d) => {
       const alive = new Set(guests.map((g) => g.id));
       const plans = d.plans.map((p) => ({
         ...p,
@@ -455,7 +478,7 @@ export default function App() {
 
   /** 卓変更時、消えた卓・範囲外の席への割当を全配置案から掃除する */
   const handleTablesChange = (tables: TableDef[]) => {
-    setData((d) => {
+    commit((d) => {
       const seatsOf = new Map(tables.map((t) => [t.id, t.seats]));
       const guestOf = new Map(d.guests.map((g) => [g.id, g]));
       const validSeat = (sid: string, gid?: string) => {
@@ -504,11 +527,14 @@ export default function App() {
       return;
     }
     const result = autoAssign(data.guests, data.tables, data.rules, plan, settings);
-    updatePlan({
-      ...plan,
-      assignments: result.assignments,
-      reasons: result.reasons,
-    });
+    updatePlan(
+      {
+        ...plan,
+        assignments: result.assignments,
+        reasons: result.reasons,
+      },
+      [{ message: `自動配置を実行（${plan.name}）` }],
+    );
     setAutoWarnings(result.warnings);
   };
 
@@ -520,7 +546,7 @@ export default function App() {
       fixed: {},
       reasons: {},
     };
-    setData((d) => ({ ...d, plans: [...d.plans, p], activePlanId: p.id }));
+    commit((d) => ({ ...d, plans: [...d.plans, p], activePlanId: p.id }));
   };
   const duplicatePlan = () => {
     const p: Plan = {
@@ -531,12 +557,12 @@ export default function App() {
       fixed: { ...plan.fixed },
       reasons: { ...plan.reasons },
     };
-    setData((d) => ({ ...d, plans: [...d.plans, p], activePlanId: p.id }));
+    commit((d) => ({ ...d, plans: [...d.plans, p], activePlanId: p.id }));
   };
   const deletePlan = () => {
     if (data.plans.length <= 1) return;
     const rest = data.plans.filter((p) => p.id !== plan.id);
-    setData((d) => ({ ...d, plans: rest, activePlanId: rest[0].id }));
+    commit((d) => ({ ...d, plans: rest, activePlanId: rest[0].id }));
   };
 
   const addCouple = () => {
@@ -553,7 +579,7 @@ export default function App() {
       coupleRole: role,
       honorific: "off",
     });
-    setData((d) => {
+    commit((d) => {
       const guests = [...d.guests];
       if (!guests.some((g) => g.coupleRole === "groom")) guests.push(mk("groom", "新郎"));
       if (!guests.some((g) => g.coupleRole === "bride")) guests.push(mk("bride", "新婦"));
@@ -716,7 +742,7 @@ export default function App() {
           <Select.Root
             value={plan.id}
             onValueChange={(v) =>
-              setData((d) => ({ ...d, activePlanId: v }))
+              commit((d) => ({ ...d, activePlanId: v }))
             }
           >
             <Select.Trigger />
@@ -796,7 +822,9 @@ export default function App() {
                       `バックアップを読み込みます（ゲスト${restored.guests.length}人・卓${restored.tables.length}卓・配置案${restored.plans.length}件）。現在のデータは上書きされます。よろしいですか？`,
                     )
                   ) {
-                    setData(restored);
+                    commit(() => restored, [
+                      { message: "バックアップを読み込み" },
+                    ]);
                     setAutoWarnings([]);
                   }
                 }}
@@ -813,7 +841,7 @@ export default function App() {
                   "ゲスト・卓・ルール・配置案をすべて消して、サンプルデータの初期状態に戻します。よろしいですか？",
                 )
               ) {
-                setData(seedData());
+                commit(() => seedData(), [{ message: "初期状態に戻す" }]);
                 setAutoWarnings([]);
               }
             }}
@@ -821,6 +849,35 @@ export default function App() {
             初期状態に戻す
           </Button>
           </Flex>
+        </details>
+
+        <details className="fold no-print" style={{ marginBottom: 16 }}>
+          <summary>変更履歴（{(data.history ?? []).length}件）</summary>
+          <div className="fold-body history-list">
+            {(data.history ?? []).length === 0 ? (
+              <Text size="2" color="gray">
+                まだ変更履歴はありません。ゲストや配置を変更するとここに記録されます。
+              </Text>
+            ) : (
+              [...(data.history ?? [])].reverse().map((h) => {
+                const d = new Date(h.at);
+                const stamp = Number.isNaN(d.getTime())
+                  ? h.at
+                  : `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+                return (
+                  <Flex key={h.id} gap="2" className="history-row" wrap="wrap">
+                    <Text size="2" color="gray" className="history-stamp">
+                      {stamp}
+                    </Text>
+                    <Text size="2">{h.message}</Text>
+                    <Text size="2" color="gray">
+                      （{h.actor}）
+                    </Text>
+                  </Flex>
+                );
+              })
+            )}
+          </div>
         </details>
 
         <Box className="no-print">
@@ -862,7 +919,7 @@ export default function App() {
             <Tabs.Content value="settings">
               <SettingsPanel
                 settings={settings}
-                onChange={(next) => setData((d) => ({ ...d, settings: next }))}
+                onChange={(next) => commit((d) => ({ ...d, settings: next }))}
                 onAddCouple={addCouple}
                 hasCouple={
                   data.guests.some((g) => g.coupleRole === "groom") &&
@@ -874,7 +931,7 @@ export default function App() {
               <RulesPanel
                 guests={data.guests}
                 rules={data.rules}
-                onChange={(rules) => setData((d) => ({ ...d, rules }))}
+                onChange={(rules) => commit((d) => ({ ...d, rules }))}
               />
             </Tabs.Content>
           </Tabs.Root>

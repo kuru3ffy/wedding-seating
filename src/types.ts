@@ -103,6 +103,24 @@ export const DEFAULT_SETTINGS: Settings = {
   mixSidesAllowed: true,
 };
 
+/** 変更履歴の1件（プロジェクトデータ内に持ち、サーバー同期で共有される） */
+export interface HistoryEntry {
+  id: string;
+  /** ISO日時 */
+  at: string;
+  /** 変更者（ログイン中は名前またはメール、未ログイン時は「自分」） */
+  actor: string;
+  message: string;
+  /**
+   * 連続変更を1件にまとめるためのキー（式場設定の入力途中など）。
+   * 同じキー・同じ変更者の直近の履歴は上書きされる。
+   */
+  key?: string;
+}
+
+/** 変更履歴の保持上限（古いものから捨てる） */
+export const MAX_HISTORY = 200;
+
 export interface AppData {
   guests: Guest[];
   tables: TableDef[];
@@ -110,6 +128,8 @@ export interface AppData {
   activePlanId: string;
   rules: PairRule[];
   settings?: Settings;
+  /** 変更履歴（旧データには無いため optional） */
+  history?: HistoryEntry[];
 }
 
 export const seatId = (tableId: string, index: number) => `${tableId}:${index}`;

@@ -439,6 +439,23 @@ body {
 .fold-body {
   padding: 2px 2px 12px;
 }
+/* 変更履歴: 新しい順の一覧。長くなったら中でスクロール */
+.history-list {
+  max-height: 320px;
+  overflow-y: auto;
+}
+.history-row {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.history-row:last-child {
+  border-bottom: none;
+}
+.history-stamp {
+  min-width: 76px;
+  font-variant-numeric: tabular-nums;
+}
+
 /* 卓カード内の設定折りたたみは罫線なしで控えめに */
 .fold-plain {
   border-top: none;
