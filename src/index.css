@@ -577,3 +577,97 @@ body {
   height: 36px;
   display: block;
 }
+
+/* 配置ボードのキャンバス: パン＋ズームで縦横自由に移動する */
+.board-viewport {
+  position: relative;
+  overflow: hidden;
+  height: min(72vh, 900px);
+  min-height: 440px;
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  background: var(--paper);
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.board-viewport.board-panning {
+  cursor: grabbing;
+}
+.board-canvas-inner {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 16px;
+  box-sizing: border-box;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.board-tables-grid {
+  display: grid;
+  gap: 16px;
+  justify-content: center;
+}
+/* キャンバス内では卓カードの幅を固定し、スマホ向け縮小も止める */
+.board-viewport .table-card {
+  flex: none;
+  max-width: none;
+  justify-self: center;
+}
+.board-viewport .round-table-wrap {
+  zoom: 1;
+}
+.board-canvas-controls {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.board-canvas-btn {
+  height: 36px;
+  min-width: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--sheet);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 15px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.board-canvas-btn:hover {
+  background: #fdf6f3;
+}
+.board-canvas-fit {
+  font-size: 13px;
+  font-weight: 500;
+  padding: 0 12px;
+}
+.board-canvas-zoom {
+  font-size: 12px;
+  color: #6b625c;
+  min-width: 40px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  background: var(--sheet);
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+@media (max-width: 768px) {
+  .board-viewport {
+    height: 68vh;
+    min-height: 420px;
+  }
+}

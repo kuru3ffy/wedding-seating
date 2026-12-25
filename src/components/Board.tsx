@@ -9,8 +9,14 @@ import {
   useSensors,
 } from "@dnd-kit/core";
 import type { DragEndEvent, DragStartEvent } from "@dnd-kit/core";
-import { useState } from "react";
-import type { ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from "react";
 import {
   Badge,
   Box,
@@ -106,7 +112,9 @@ function DraggableGuest({
       {...attributes}
       style={{
         opacity: isDragging ? 0.4 : 1,
-        touchAction: "pan-y",
+        // キャンバス内ではブラウザのスクロールに取られず、
+        // 長押しで席ドラッグ、スワイプでキャンバスのパンに使う
+        touchAction: "none",
         cursor: disabled ? "default" : "grab",
       }}
     >
@@ -308,6 +316,322 @@ function TakasagoBar({
   );
 }
 
+interface CanvasTransform {
+  x: number;
+  y: number;
+  k: number;
+}
+
+const MIN_ZOOM = 0.15;
+const MAX_ZOOM = 2.5;
+// パン開始を妨げる要素（操作系と席まわりは従来の操作を優先する）
+const NO_PAN_SELECTOR =
+  "button, input, select, textarea, summary, a, [role='combobox']";
+const GUEST_SELECTOR = ".seat, .guest-chip";
+
+/**
+ * Excelのように縦横自由に移動・拡大縮小できるキャンバス。
+ * 背景ドラッグでパン、ピンチ／Ctrl+ホイール／ボタンでズーム。
+ * 席の名札はマウスでは従来どおりドラッグ、スマホでは長押しで席移動、
+ * スワイプでパン（長押し成立前に動かすとパンになる）。
+ */
+function BoardCanvas({
+  children,
+  contentWidth,
+  draggingGuestRef,
+}: {
+  children: ReactNode;
+  contentWidth: number;
+  draggingGuestRef: RefObject<boolean>;
+}) {
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const innerRef = useRef<HTMLDivElement>(null);
+  const transformRef = useRef<CanvasTransform>({ x: 0, y: 0, k: 1 });
+  // ユーザーが手で動かした後は自動フィットで位置を奪わない
+  const dirtyRef = useRef(false);
+  const pointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const gestureRef = useRef<{
+    mode: "maybe" | "pan" | "pinch";
+    startX: number;
+    startY: number;
+    orig: CanvasTransform;
+    onGuest: boolean;
+    pinchDist: number;
+    pinchCenter: { x: number; y: number };
+  } | null>(null);
+  const [zoomPct, setZoomPct] = useState(100);
+  const [panning, setPanning] = useState(false);
+
+  const clampTransform = useCallback((t: CanvasTransform): CanvasTransform => {
+    const vp = viewportRef.current;
+    const inner = innerRef.current;
+    const k = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, t.k));
+    if (!vp || !inner) return { ...t, k };
+    // 内容が完全に見失われないよう、最低80pxは画面内に残す
+    const keep = 80;
+    const w = inner.offsetWidth * k;
+    const h = inner.offsetHeight * k;
+    return {
+      k,
+      x: Math.min(vp.clientWidth - keep, Math.max(keep - w, t.x)),
+      y: Math.min(vp.clientHeight - keep, Math.max(keep - h, t.y)),
+    };
+  }, []);
+
+  const applyTransform = useCallback(
+    (t: CanvasTransform, dirty: boolean) => {
+      const next = clampTransform(t);
+      transformRef.current = next;
+      if (dirty) dirtyRef.current = true;
+      const inner = innerRef.current;
+      if (inner) {
+        inner.style.transform = `translate(${next.x}px, ${next.y}px) scale(${next.k})`;
+      }
+      const pct = Math.round(next.k * 100);
+      setZoomPct((prev) => (prev === pct ? prev : pct));
+    },
+    [clampTransform],
+  );
+
+  const fit = useCallback(() => {
+    const vp = viewportRef.current;
+    const inner = innerRef.current;
+    if (!vp || !inner || inner.offsetWidth === 0) return;
+    const k = Math.min(
+      1,
+      vp.clientWidth / inner.offsetWidth,
+      vp.clientHeight / inner.offsetHeight,
+    );
+    dirtyRef.current = false;
+    applyTransform(
+      {
+        k,
+        x: (vp.clientWidth - inner.offsetWidth * k) / 2,
+        y: (vp.clientHeight - inner.offsetHeight * k) / 2,
+      },
+      false,
+    );
+  }, [applyTransform]);
+
+  // 初期表示は全体が見える倍率。手で動かすまでは内容の増減にも追随する
+  useLayoutEffect(() => {
+    fit();
+  }, [fit]);
+  useEffect(() => {
+    const vp = viewportRef.current;
+    const inner = innerRef.current;
+    if (!vp || !inner || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (!dirtyRef.current) fit();
+    });
+    ro.observe(vp);
+    ro.observe(inner);
+    return () => ro.disconnect();
+  }, [fit]);
+
+  const zoomAt = useCallback(
+    (px: number, py: number, factor: number) => {
+      const t = transformRef.current;
+      const k = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, t.k * factor));
+      if (k === t.k) return;
+      // カーソル／指の中心の下にある内容がずれないよう合わせる
+      const cx = (px - t.x) / t.k;
+      const cy = (py - t.y) / t.k;
+      applyTransform({ k, x: px - cx * k, y: py - cy * k }, true);
+    },
+    [applyTransform],
+  );
+
+  const zoomByButton = (factor: number) => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    zoomAt(vp.clientWidth / 2, vp.clientHeight / 2, factor);
+  };
+
+  // Ctrl+ホイール（トラックパッドのピンチもこれ）でズーム
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const rect = vp.getBoundingClientRect();
+      zoomAt(
+        e.clientX - rect.left,
+        e.clientY - rect.top,
+        Math.exp(-e.deltaY * 0.0015),
+      );
+    };
+    vp.addEventListener("wheel", onWheel, { passive: false });
+    return () => vp.removeEventListener("wheel", onWheel);
+  }, [zoomAt]);
+
+  const localPoint = (e: ReactPointerEvent) => {
+    const rect = viewportRef.current!.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  };
+
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 1) return;
+    const target = e.target as HTMLElement;
+    if (e.button === 0 && target.closest(NO_PAN_SELECTOR)) return;
+    const p = localPoint(e);
+    pointersRef.current.set(e.pointerId, p);
+    if (pointersRef.current.size === 2) {
+      // ピンチ開始。席ドラッグが始まっていたら取り消す
+      if (draggingGuestRef.current) {
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            code: "Escape",
+            bubbles: true,
+          }),
+        );
+      }
+      const [a, b] = [...pointersRef.current.values()];
+      gestureRef.current = {
+        mode: "pinch",
+        startX: p.x,
+        startY: p.y,
+        orig: { ...transformRef.current },
+        onGuest: false,
+        pinchDist: Math.hypot(a.x - b.x, a.y - b.y),
+        pinchCenter: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+      };
+      setPanning(true);
+      return;
+    }
+    gestureRef.current = {
+      mode: "maybe",
+      startX: p.x,
+      startY: p.y,
+      orig: { ...transformRef.current },
+      onGuest: !!target.closest(GUEST_SELECTOR),
+      pinchDist: 0,
+      pinchCenter: p,
+    };
+  };
+
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const pointers = pointersRef.current;
+    if (!pointers.has(e.pointerId)) return;
+    const p = localPoint(e);
+    pointers.set(e.pointerId, p);
+    const g = gestureRef.current;
+    if (!g) return;
+
+    if (g.mode === "pinch" && pointers.size >= 2) {
+      const [a, b] = [...pointers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      const center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      if (g.pinchDist > 0) {
+        // 開始時点の変換を基準に、中心の移動と指の開きを反映する
+        const k = Math.min(
+          MAX_ZOOM,
+          Math.max(MIN_ZOOM, g.orig.k * (dist / g.pinchDist)),
+        );
+        const cx = (g.pinchCenter.x - g.orig.x) / g.orig.k;
+        const cy = (g.pinchCenter.y - g.orig.y) / g.orig.k;
+        applyTransform(
+          { k, x: center.x - cx * k, y: center.y - cy * k },
+          true,
+        );
+      }
+      return;
+    }
+
+    if (g.mode === "maybe") {
+      const moved = Math.hypot(p.x - g.startX, p.y - g.startY);
+      if (moved < 8) return;
+      // 名札の上では、マウスは席ドラッグ優先。
+      // スマホは長押し成立前に動かした場合だけパンになる
+      if (g.onGuest && e.pointerType === "mouse") return;
+      if (draggingGuestRef.current) return;
+      g.mode = "pan";
+      setPanning(true);
+      viewportRef.current?.setPointerCapture(e.pointerId);
+    }
+    if (g.mode === "pan") {
+      applyTransform(
+        {
+          k: g.orig.k,
+          x: g.orig.x + (p.x - g.startX),
+          y: g.orig.y + (p.y - g.startY),
+        },
+        true,
+      );
+    }
+  };
+
+  const endPointer = (e: ReactPointerEvent<HTMLDivElement>) => {
+    pointersRef.current.delete(e.pointerId);
+    const g = gestureRef.current;
+    if (pointersRef.current.size === 1 && g?.mode === "pinch") {
+      // 片指が残ったら、その指を基準にパンへ引き継いで跳ねを防ぐ
+      const [rest] = [...pointersRef.current.values()];
+      gestureRef.current = {
+        mode: "pan",
+        startX: rest.x,
+        startY: rest.y,
+        orig: { ...transformRef.current },
+        onGuest: false,
+        pinchDist: 0,
+        pinchCenter: rest,
+      };
+      return;
+    }
+    if (pointersRef.current.size === 0) {
+      gestureRef.current = null;
+      setPanning(false);
+    }
+  };
+
+  return (
+    <div
+      ref={viewportRef}
+      className={`board-viewport${panning ? " board-panning" : ""}`}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endPointer}
+      onPointerCancel={endPointer}
+    >
+      <div
+        ref={innerRef}
+        className="board-canvas-inner"
+        style={{ width: contentWidth }}
+      >
+        {children}
+      </div>
+      <div className="board-canvas-controls">
+        <button
+          type="button"
+          className="board-canvas-btn"
+          aria-label="拡大"
+          onClick={() => zoomByButton(1.25)}
+        >
+          ＋
+        </button>
+        <span className="board-canvas-zoom">{zoomPct}%</span>
+        <button
+          type="button"
+          className="board-canvas-btn"
+          aria-label="縮小"
+          onClick={() => zoomByButton(0.8)}
+        >
+          －
+        </button>
+        <button
+          type="button"
+          className="board-canvas-btn board-canvas-fit"
+          onClick={fit}
+        >
+          全体表示
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function Board({
   guests,
   tables,
@@ -339,6 +663,42 @@ export default function Board({
     (g) => g.attendance !== "no" && !assignedIds.has(g.id),
   );
   const { setNodeRef: poolRef, isOver: poolOver } = useDroppable({ id: "pool" });
+  const draggingGuestRef = useRef(false);
+
+  // キャンバス内の卓の並び。行列位置がある卓はその位置どおりに置き、
+  // ない卓は下に流し込む。内容の幅を固定して全体表示の倍率を決める
+  const sortedTables = [...tables].sort(
+    (a, b) => (a.row ?? 99) - (b.row ?? 99) || (a.col ?? 99) - (b.col ?? 99),
+  );
+  const cardWidth = (t: TableDef) =>
+    t.shape === "long"
+      ? Math.max(356, (t.perSide ?? Math.ceil(t.seats / 2)) * 96 + 32)
+      : 356;
+  const maxCardWidth = Math.max(356, ...tables.map(cardWidth));
+  const positioned = tables.filter((t) => t.row != null && t.col != null);
+  const cols =
+    positioned.length > 0
+      ? Math.max(...positioned.map((t) => t.col!)) + 1
+      : Math.max(
+          1,
+          Math.min(tables.length, Math.round(Math.sqrt(tables.length * 1.6))),
+        );
+  const maxRow =
+    positioned.length > 0 ? Math.max(...positioned.map((t) => t.row!)) : -1;
+  let flowIndex = 0;
+  const placement = new Map<string, { row: number; col: number }>();
+  for (const t of sortedTables) {
+    if (t.row != null && t.col != null) {
+      placement.set(t.id, { row: t.row, col: t.col });
+    } else {
+      placement.set(t.id, {
+        row: maxRow + 1 + Math.floor(flowIndex / cols),
+        col: flowIndex % cols,
+      });
+      flowIndex++;
+    }
+  }
+  const contentWidth = cols * maxCardWidth + (cols - 1) * 16 + 32;
 
   const handleDragEnd = (e: DragEndEvent) => {
     setActiveGuest(null);
@@ -634,8 +994,6 @@ export default function Board({
         </Flex>
       </details>
 
-      <TakasagoBar guests={guests} settings={settings} />
-
       {warnings.length > 0 && (
         <Card mb="3" className="warning-card">
           <Flex direction="column" gap="1">
@@ -651,11 +1009,18 @@ export default function Board({
       <DndContext
         sensors={sensors}
         onDragStart={(e: DragStartEvent) => {
+          draggingGuestRef.current = true;
           const gid = String(e.active.id).replace("guest:", "");
           setActiveGuest(guestById.get(gid) ?? null);
         }}
-        onDragEnd={handleDragEnd}
-        onDragCancel={() => setActiveGuest(null)}
+        onDragEnd={(e) => {
+          draggingGuestRef.current = false;
+          handleDragEnd(e);
+        }}
+        onDragCancel={() => {
+          draggingGuestRef.current = false;
+          setActiveGuest(null);
+        }}
       >
         <Card mb="4" ref={poolRef} className={poolOver ? "pool-over" : ""}>
           <Text size="2" weight="bold" mb="2" as="div">
@@ -675,14 +1040,27 @@ export default function Board({
           </Flex>
         </Card>
 
-        <Flex gap="4" wrap="wrap">
-          {[...tables]
-            .sort(
-              (a, b) =>
-                (a.row ?? 99) - (b.row ?? 99) || (a.col ?? 99) - (b.col ?? 99),
-            )
-            .map((table) => (
-            <Card key={table.id} className="table-card">
+        <BoardCanvas
+          contentWidth={contentWidth}
+          draggingGuestRef={draggingGuestRef}
+        >
+          <TakasagoBar guests={guests} settings={settings} />
+          <div
+            className="board-tables-grid"
+            style={{
+              gridTemplateColumns: `repeat(${cols}, ${maxCardWidth}px)`,
+            }}
+          >
+          {sortedTables.map((table) => (
+            <Card
+              key={table.id}
+              className="table-card"
+              style={{
+                width: cardWidth(table),
+                gridRow: placement.get(table.id)!.row + 1,
+                gridColumn: placement.get(table.id)!.col + 1,
+              }}
+            >
               <details className="fold fold-plain">
                 <summary>{table.name}の設定</summary>
               <Flex justify="between" align="center" mb="2" gap="2" wrap="wrap" className="fold-body">
@@ -948,7 +1326,8 @@ export default function Board({
               </Flex>
             </Card>
           ))}
-        </Flex>
+          </div>
+        </BoardCanvas>
 
         <DragOverlay>
           {activeGuest ? <GuestChip guest={activeGuest} /> : null}
@@ -956,7 +1335,7 @@ export default function Board({
       </DndContext>
 
       <Text size="1" color="gray" mt="3" as="div">
-        席の「固定」を押すと、自動配置でもドラッグでも動かせなくなります。席にカーソルを合わせると自動配置の理由が見られます。
+        背景をドラッグすると縦横に移動、ピンチやCtrl+ホイール、右上のボタンで拡大縮小できます。名札はドラッグ（スマホは長押し）で席を移動します。席の「固定」を押すと、自動配置でもドラッグでも動かせなくなります。
       </Text>
     </Box>
   );
