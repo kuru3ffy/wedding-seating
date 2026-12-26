@@ -121,6 +121,23 @@ export interface HistoryEntry {
 /** 変更履歴の保持上限（古いものから捨てる） */
 export const MAX_HISTORY = 200;
 
+/** コメントの1件（プロジェクトデータ内に持ち、サーバー同期で共有される） */
+export interface CommentEntry {
+  id: string;
+  /** ISO日時 */
+  at: string;
+  /** 投稿者（ログイン中は名前またはメール、未ログイン時は「自分」） */
+  author: string;
+  /** ログイン中の投稿者メール。自分のコメントだけ削除できる判定に使う */
+  authorEmail?: string;
+  /** 対象の卓ID。未指定ならプロジェクト全体へのコメント */
+  tableId?: string;
+  text: string;
+}
+
+/** コメントの保持上限（古いものから捨てる） */
+export const MAX_COMMENTS = 500;
+
 export interface AppData {
   guests: Guest[];
   tables: TableDef[];
@@ -130,6 +147,8 @@ export interface AppData {
   settings?: Settings;
   /** 変更履歴（旧データには無いため optional） */
   history?: HistoryEntry[];
+  /** コメント（旧データには無いため optional） */
+  comments?: CommentEntry[];
 }
 
 export const seatId = (tableId: string, index: number) => `${tableId}:${index}`;

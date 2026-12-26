@@ -1,6 +1,7 @@
 import type {
   AppData,
   CareFlag,
+  CommentEntry,
   Guest,
   HistoryEntry,
   PairRule,
@@ -11,6 +12,7 @@ import type {
 } from "./types";
 import {
   DEFAULT_SETTINGS,
+  MAX_COMMENTS,
   MAX_GUESTS,
   MAX_HISTORY,
   MAX_TABLES,
@@ -140,7 +142,35 @@ export function normalizeData(d: AppData): AppData {
     seats: Math.min(30, Math.max(1, Math.floor(t.seats) || 8)),
   }));
   const history = normalizeHistory(d.history);
-  return { ...d, guests, tables, rules: d.rules ?? [], settings, history };
+  const comments = normalizeComments(d.comments);
+  return { ...d, guests, tables, rules: d.rules ?? [], settings, history, comments };
+}
+
+/** コメントを検証し、直近 MAX_COMMENTS 件に切り詰める（旧データは空配列） */
+export function normalizeComments(raw: unknown): CommentEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CommentEntry[] = [];
+  for (const e of raw) {
+    if (
+      e &&
+      typeof e === "object" &&
+      typeof (e as CommentEntry).at === "string" &&
+      typeof (e as CommentEntry).text === "string" &&
+      (e as CommentEntry).text.trim() !== ""
+    ) {
+      const entry = e as CommentEntry;
+      out.push({
+        id: typeof entry.id === "string" ? entry.id : uid(),
+        at: entry.at,
+        author: typeof entry.author === "string" ? entry.author : "自分",
+        authorEmail:
+          typeof entry.authorEmail === "string" ? entry.authorEmail : undefined,
+        tableId: typeof entry.tableId === "string" ? entry.tableId : undefined,
+        text: entry.text.slice(0, 1000),
+      });
+    }
+  }
+  return out.slice(-MAX_COMMENTS);
 }
 
 /** 変更履歴を検証し、直近 MAX_HISTORY 件に切り詰める（旧データは空配列） */
@@ -590,6 +620,7 @@ export function parseBackup(text: string): AppData | null {
       ? (d.settings as unknown as Settings)
       : undefined,
     history: normalizeHistory(d.history),
+    comments: normalizeComments(d.comments),
   });
 }
 
@@ -607,6 +638,18 @@ export interface AutoAssignResult {
   reasons: Record<string, string>;
   warnings: string[];
   unseated: string[];
+}
+
+/** 自動配置の条件違い（複数案比較用）。重みは既定スコアへの倍率 */
+export interface AutoAssignOptions {
+  /** 共通タグ・推奨ペアの重み倍率 */
+  relationWeight?: number;
+  /** 親族後方・配慮後方の重み倍率 */
+  kinWeight?: number;
+  /** 主賓最前列・スピーチ前方の重み倍率 */
+  vipWeight?: number;
+  /** 同点付近の席選びを散らすシード（未指定なら決定的） */
+  seed?: number;
 }
 
 /** 隣・対面になる席のインデックス一覧 */
@@ -648,7 +691,21 @@ export function autoAssign(
   rules: PairRule[],
   plan: Plan,
   settings: Settings = DEFAULT_SETTINGS,
+  options: AutoAssignOptions = {},
 ): AutoAssignResult {
+  const relationWeight = options.relationWeight ?? 1;
+  const kinWeight = options.kinWeight ?? 1;
+  const vipWeight = options.vipWeight ?? 1;
+  // シード付き乱数（mulberry32）。同点付近の席選びだけを散らす
+  let rngState = (options.seed ?? 0) >>> 0;
+  const jitter = () => {
+    if (options.seed === undefined) return 0;
+    rngState = (rngState + 0x6d2b79f5) >>> 0;
+    let t = rngState;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return (((t ^ (t >>> 14)) >>> 0) / 4294967296) * 4;
+  };
   const guestById = new Map(guests.map((g) => [g.id, g]));
   const assignments: Record<string, string> = {};
   const reasons: Record<string, string> = { ...plan.reasons };
@@ -743,7 +800,7 @@ export function autoAssign(
         for (const mate of mates) {
           for (const tag of guest.tags) {
             if (mate.tags.includes(tag)) {
-              score += 2;
+              score += 2 * relationWeight;
               shared.set(tag, (shared.get(tag) ?? 0) + 1);
             }
           }
@@ -753,7 +810,7 @@ export function autoAssign(
               (rule.b === guest.id && rule.a === mate.id);
             if (!isPair) continue;
             if (rule.kind === "recommend") {
-              score += 6;
+              score += 6 * relationWeight;
               why.push(`${mate.name}さんと推奨ペア`);
             } else {
               score -= 100;
@@ -781,11 +838,11 @@ export function autoAssign(
           guest.tags.includes("親族") &&
           isBack(table)
         ) {
-          score += kinScore;
+          score += kinScore * kinWeight;
           why.push("親族のため後方の卓を優先");
         }
         if (guest.speech && isFront(table)) {
-          score += 3;
+          score += 3 * vipWeight;
           why.push("スピーチのため前方の卓を優先");
         }
         if (
@@ -793,7 +850,7 @@ export function autoAssign(
           (guest.tags.includes("主賓") || guest.tags.includes("上司"))
         ) {
           if (isFront(table)) {
-            score += 6;
+            score += 6 * vipWeight;
             why.push("主賓・上司のため最前列を優先");
           }
           if (table.col !== undefined) {
@@ -806,7 +863,7 @@ export function autoAssign(
           guest.careFlags.length > 0
         ) {
           if (isBack(table)) {
-            score += 5;
+            score += 5 * kinWeight;
             why.push("配慮のため出入口に近い後方を優先");
           }
           if (isEdge(table)) score += 2;
@@ -831,7 +888,7 @@ export function autoAssign(
                   (r.b === guest.id && r.a === nid)),
             );
             if (isRecommend) {
-              score += 3;
+              score += 3 * relationWeight;
               const mate = guestById.get(nid);
               if (mate) why.push(`${mate.name}さんの隣・対面の席`);
             }
@@ -841,7 +898,7 @@ export function autoAssign(
             }
           }
         }
-        score += mates.length * 0.1;
+        score += mates.length * 0.1 + jitter();
 
         if (score > bestScore) {
           bestScore = score;
@@ -923,6 +980,209 @@ export function autoAssign(
   }
 
   return { assignments, reasons, warnings, unseated };
+}
+
+/** 配置のスコア内訳（複数案比較用） */
+export interface ScoreBreakdown {
+  /** 合計スコア（高いほどよい） */
+  total: number;
+  /** NGルール違反の組数 */
+  ngViolations: number;
+  /** 同卓で一致した共通タグの延べ数 */
+  tagMatches: number;
+  /** 同卓になった推奨ペアの組数 */
+  recommendPairs: number;
+  /** 後方の卓に座れた親族の人数／親族の総数 */
+  kinBack: number;
+  kinTotal: number;
+  /** 最前列に座れた主賓・上司の人数／主賓・上司の総数 */
+  vipFront: number;
+  vipTotal: number;
+  /** 出席予定なのに未配置の人数 */
+  unseated: number;
+}
+
+/**
+ * 配置（assignments）を既存の自動配置スコアと同じ物差しで採点する。
+ * 合計は自動配置の加点・減点と対応させ、内訳も数える。
+ */
+export function scoreAssignments(
+  guests: Guest[],
+  tables: TableDef[],
+  rules: PairRule[],
+  assignments: Record<string, string>,
+  settings: Settings = DEFAULT_SETTINGS,
+): ScoreBreakdown {
+  const guestById = new Map(guests.map((g) => [g.id, g]));
+  const tableById = new Map(tables.map((t) => [t.id, t]));
+  const matesOf = new Map<string, Guest[]>();
+  const tableOfGuest = new Map<string, string>();
+  for (const [sid, gid] of Object.entries(assignments)) {
+    const g = guestById.get(gid);
+    if (!g) continue;
+    const tid = sid.split(":")[0];
+    tableOfGuest.set(gid, tid);
+    const list = matesOf.get(tid) ?? [];
+    list.push(g);
+    matesOf.set(tid, list);
+  }
+  const rows = tables.map((t) => t.row).filter((r): r is number => r !== undefined);
+  const minRow = rows.length ? Math.min(...rows) : 0;
+  const maxRow = rows.length ? Math.max(...rows) : 0;
+  const isFront = (t: TableDef) =>
+    t.row !== undefined ? t.row === minRow : t.zone === "front";
+  const isBack = (t: TableDef) =>
+    t.row !== undefined ? t.row === maxRow && maxRow > minRow : t.zone === "back";
+  const kinScore =
+    settings.kinBackStrength === "weak"
+      ? 2
+      : settings.kinBackStrength === "strong"
+        ? 8
+        : 3;
+
+  let total = 0;
+  let tagMatches = 0;
+  for (const mates of matesOf.values()) {
+    for (let i = 0; i < mates.length; i++) {
+      for (let j = i + 1; j < mates.length; j++) {
+        const shared = mates[i].tags.filter((t) => mates[j].tags.includes(t));
+        tagMatches += shared.length;
+        total += shared.length * 2;
+        if (
+          !settings.mixSidesAllowed &&
+          mates[i].partnerId !== mates[j].id &&
+          ((mates[i].side === "groom" && mates[j].side === "bride") ||
+            (mates[i].side === "bride" && mates[j].side === "groom"))
+        ) {
+          total -= 60;
+        }
+      }
+    }
+  }
+  let ngViolations = 0;
+  let recommendPairs = 0;
+  for (const rule of rules) {
+    const ta = tableOfGuest.get(rule.a);
+    const tb = tableOfGuest.get(rule.b);
+    if (!ta || !tb || ta !== tb) continue;
+    if (rule.kind === "ng") {
+      ngViolations++;
+      total -= 100;
+    } else {
+      recommendPairs++;
+      total += 6;
+    }
+  }
+  let kinBack = 0;
+  let kinTotal = 0;
+  let vipFront = 0;
+  let vipTotal = 0;
+  let unseated = 0;
+  for (const g of guests) {
+    if (g.attendance === "no") continue;
+    const tid = tableOfGuest.get(g.id);
+    const table = tid ? tableById.get(tid) : undefined;
+    if (!table) unseated++;
+    if (g.tags.includes("親族")) {
+      kinTotal++;
+      if (table && isBack(table)) {
+        kinBack++;
+        if (settings.kinBackEnabled) total += kinScore;
+      }
+    }
+    if (g.tags.includes("主賓") || g.tags.includes("上司")) {
+      vipTotal++;
+      if (table && isFront(table)) {
+        vipFront++;
+        if (settings.vipFrontEnabled) total += 6;
+      }
+    }
+    if (g.speech && table && isFront(table)) total += 3;
+    if (
+      settings.careBackEnabled &&
+      g.careFlags &&
+      g.careFlags.length > 0 &&
+      table &&
+      isBack(table)
+    ) {
+      total += 5;
+    }
+    if (g.partnerId && tableOfGuest.get(g.partnerId) === tid && tid) {
+      total += 75; // 夫婦同卓（自動配置の+150を2人分で割った換算）
+    }
+  }
+  total -= unseated * 20;
+  return {
+    total: Math.round(total),
+    ngViolations,
+    tagMatches,
+    recommendPairs,
+    kinBack,
+    kinTotal,
+    vipFront,
+    vipTotal,
+    unseated,
+  };
+}
+
+/** 自動配置の候補案1件 */
+export interface AutoAssignCandidate {
+  id: string;
+  label: string;
+  description: string;
+  result: AutoAssignResult;
+  score: ScoreBreakdown;
+}
+
+/**
+ * 条件違いで自動配置の候補を3案作る。
+ * 同じ配置になった案は除き、不足分はシード違いで補う。
+ */
+export function autoAssignCandidates(
+  guests: Guest[],
+  tables: TableDef[],
+  rules: PairRule[],
+  plan: Plan,
+  settings: Settings = DEFAULT_SETTINGS,
+): AutoAssignCandidate[] {
+  const variants: {
+    label: string;
+    description: string;
+    options: AutoAssignOptions;
+  }[] = [
+    { label: "バランス案", description: "標準の重みで配置", options: {} },
+    {
+      label: "タグ・関係重視案",
+      description: "共通タグと推奨ペアを強く優先",
+      options: { relationWeight: 2.5 },
+    },
+    {
+      label: "親族・主賓重視案",
+      description: "親族の後方と主賓の最前列を強く優先",
+      options: { kinWeight: 3, vipWeight: 3, relationWeight: 0.5 },
+    },
+    { label: "別パターン案 A", description: "席選びを散らした案", options: { seed: 11 } },
+    { label: "別パターン案 B", description: "席選びを散らした案", options: { seed: 97 } },
+  ];
+  const out: AutoAssignCandidate[] = [];
+  const seen = new Set<string>();
+  for (const v of variants) {
+    if (out.length >= 3) break;
+    const result = autoAssign(guests, tables, rules, plan, settings, v.options);
+    const key = JSON.stringify(
+      Object.entries(result.assignments).sort(([a], [b]) => a.localeCompare(b)),
+    );
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      id: uid(),
+      label: v.label,
+      description: v.description,
+      result,
+      score: scoreAssignments(guests, tables, rules, result.assignments, settings),
+    });
+  }
+  return out;
 }
 
 /** 配置済みゲストについて、現在の配置に対する警告（NG・欠席者の配置）を返す */

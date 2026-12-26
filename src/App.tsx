@@ -20,7 +20,7 @@ import {
 import {
   STORAGE_KEY,
   appendHistory,
-  autoAssign,
+  autoAssignCandidates,
   currentWarnings,
   diffHistoryMessages,
   displayName,
@@ -33,7 +33,8 @@ import {
   uid,
   venueCsv,
 } from "./lib";
-import type { HistoryMessage } from "./lib";
+import type { AutoAssignCandidate, HistoryMessage } from "./lib";
+import { scoreAssignments } from "./lib";
 import {
   UnauthorizedError,
   apiEnabled,
@@ -55,6 +56,7 @@ import GuestPanel from "./components/GuestPanel";
 import Board from "./components/Board";
 import RulesPanel from "./components/RulesPanel";
 import SettingsPanel from "./components/SettingsPanel";
+import CommentsPanel from "./components/CommentsPanel";
 
 
 /** 印刷用：席の並びのまま表示する静的な座席 */
@@ -191,6 +193,8 @@ function PrintTableLayout({
 export default function App() {
   const [data, setData] = useState<AppData>(() => loadData() ?? seedData());
   const [autoWarnings, setAutoWarnings] = useState<string[]>([]);
+  // 自動配置の複数案比較（選ぶまで現在の配置は変わらない）
+  const [candidates, setCandidates] = useState<AutoAssignCandidate[]>([]);
   const [saveError, setSaveError] = useState(false);
   const [tabNotice, setTabNotice] = useState(false);
   const [printMode, setPrintMode] = useState<PrintMode>("prep");
@@ -445,7 +449,14 @@ export default function App() {
     });
   };
 
+  /** 自動配置はまず複数案を生成して比較表示する（選ぶまで配置は変わらない） */
   const handleAutoAssign = () => {
+    setCandidates(
+      autoAssignCandidates(data.guests, data.tables, data.rules, plan, settings),
+    );
+  };
+
+  const applyCandidate = (candidate: AutoAssignCandidate) => {
     const hasManual = Object.entries(plan.assignments).some(
       ([sid]) => !plan.fixed[sid],
     );
@@ -457,16 +468,53 @@ export default function App() {
     ) {
       return;
     }
-    const result = autoAssign(data.guests, data.tables, data.rules, plan, settings);
     updatePlan(
       {
         ...plan,
-        assignments: result.assignments,
-        reasons: result.reasons,
+        assignments: candidate.result.assignments,
+        reasons: candidate.result.reasons,
       },
-      [{ message: `自動配置を実行（${plan.name}）` }],
+      [
+        {
+          message: `自動配置の${candidate.label}を適用（${plan.name}、スコア${candidate.score.total}）`,
+        },
+      ],
     );
-    setAutoWarnings(result.warnings);
+    setAutoWarnings(candidate.result.warnings);
+    setCandidates([]);
+  };
+
+  const currentScore = scoreAssignments(
+    data.guests,
+    data.tables,
+    data.rules,
+    plan.assignments,
+    settings,
+  );
+
+  const addComment = (tableId: string | undefined, text: string) => {
+    const entry = {
+      id: uid(),
+      at: new Date().toISOString(),
+      author: me?.name || me?.email || "自分",
+      authorEmail: me?.email,
+      tableId,
+      text,
+    };
+    commit(
+      (d) => ({ ...d, comments: [...(d.comments ?? []), entry].slice(-500) }),
+      [],
+    );
+  };
+
+  const deleteComment = (id: string) => {
+    commit(
+      (d) => ({
+        ...d,
+        comments: (d.comments ?? []).filter((c) => c.id !== id),
+      }),
+      [],
+    );
   };
 
   const addPlan = () => {
@@ -614,6 +662,65 @@ export default function App() {
             {data.guests.filter((g) => g.attendance !== "no").length} 人
           </Text>
         </Flex>
+        {candidates.length > 0 && (
+          <Box className="no-print candidate-panel" p="3" mb="4">
+            <Flex justify="between" align="center" wrap="wrap" gap="2" mb="2">
+              <Text size="3" weight="bold">
+                自動配置の候補（{candidates.length}案）
+              </Text>
+              <Button
+                size="1"
+                variant="soft"
+                color="gray"
+                onClick={() => setCandidates([])}
+              >
+                やめる（現在の配置のまま）
+              </Button>
+            </Flex>
+            <Text size="2" color="gray" as="div" mb="3">
+              現在の配置のスコアは {currentScore.total} 点です。案を選ぶとその配置に置き換わります（固定席は動きません）。
+            </Text>
+            <Flex gap="3" wrap="wrap">
+              {candidates.map((c) => (
+                <Box key={c.id} className="candidate-card" p="3">
+                  <Text size="3" weight="bold" as="div">
+                    {c.label}
+                  </Text>
+                  <Text size="2" color="gray" as="div" mb="2">
+                    {c.description}
+                  </Text>
+                  <Text size="5" weight="bold" as="div">
+                    {c.score.total} 点
+                  </Text>
+                  <div className="candidate-breakdown">
+                    <div>NG違反: {c.score.ngViolations}組</div>
+                    <div>タグ一致: {c.score.tagMatches}</div>
+                    <div>推奨ペア同卓: {c.score.recommendPairs}組</div>
+                    <div>
+                      親族が後方: {c.score.kinBack}/{c.score.kinTotal}人
+                    </div>
+                    <div>
+                      主賓・上司が最前列: {c.score.vipFront}/{c.score.vipTotal}人
+                    </div>
+                    <div>未配置: {c.score.unseated}人</div>
+                  </div>
+                  {c.result.warnings.length > 0 && (
+                    <Text size="2" color="red" as="div" mt="2">
+                      警告 {c.result.warnings.length}件
+                    </Text>
+                  )}
+                  <Button
+                    size="2"
+                    mt="3"
+                    onClick={() => applyCandidate(c)}
+                  >
+                    この案を使う
+                  </Button>
+                </Box>
+              ))}
+            </Flex>
+          </Box>
+        )}
         <details className="fold no-print" style={{ marginBottom: 16 }}>
           <summary>配置案・バックアップ</summary>
           <Flex className="fold-body" gap="2" align="center" wrap="wrap">
@@ -733,6 +840,18 @@ export default function App() {
               })
             )}
           </div>
+        </details>
+
+        <details className="fold no-print" style={{ marginBottom: 16 }}>
+          <summary>コメント（{(data.comments ?? []).length}件）</summary>
+          <CommentsPanel
+            comments={data.comments ?? []}
+            tables={data.tables}
+            meEmail={me?.email ?? null}
+            readOnly={activeRole === "viewer"}
+            onAdd={addComment}
+            onDelete={deleteComment}
+          />
         </details>
 
         <Box className="no-print">
