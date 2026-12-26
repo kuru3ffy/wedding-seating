@@ -2,14 +2,7 @@
 -- アプリデータ（ゲスト・卓・配置案・ルール）をプロジェクト単位で
 -- JSONB ドキュメントとして保持する。起動時に自動作成される。
 
--- 合言葉認証（移行期間用）
-CREATE TABLE IF NOT EXISTS projects (
-    id         TEXT PRIMARY KEY,
-    data       JSONB NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
--- v2: Google ログイン＋共同編集
+-- Google ログイン＋共同編集
 CREATE TABLE IF NOT EXISTS users (
     email      TEXT PRIMARY KEY,
     name       TEXT NOT NULL DEFAULT '',

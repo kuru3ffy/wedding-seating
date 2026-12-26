@@ -8,7 +8,6 @@ import {
   Select,
   Tabs,
   Text,
-  TextField,
 } from "@radix-ui/themes";
 import type { AppData, Guest, Plan, PrintFormat, PrintMode, TableDef } from "./types";
 import {
@@ -43,16 +42,12 @@ import {
   fetchMembers,
   fetchProject,
   fetchProjects,
-  fetchRemoteData,
   getIdToken,
-  getToken,
   googleLoginEnabled,
   inviteMember,
   pushProjectData,
-  pushRemoteData,
   removeMember,
   setIdToken,
-  setToken,
 } from "./api";
 import type { Me, ProjectMember, ProjectRole, ProjectSummary } from "./api";
 import AccountBar from "./components/AccountBar";
@@ -200,9 +195,6 @@ export default function App() {
   const [tabNotice, setTabNotice] = useState(false);
   const [printMode, setPrintMode] = useState<PrintMode>("prep");
   const [printFormat, setPrintFormat] = useState<PrintFormat>("layout");
-  const [tokenInput, setTokenInput] = useState("");
-  const [showTokenForm, setShowTokenForm] = useState(() => !getToken());
-  const [authError, setAuthError] = useState(false);
   // Google ログイン＋共同編集（v2）
   const [me, setMe] = useState<Me | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -213,8 +205,6 @@ export default function App() {
   // 現在表示中のデータが属するプロジェクト。読み込み完了までは null にして
   // 別プロジェクトへ誤って保存しないようにする。
   const [dataProjectId, setDataProjectId] = useState<string | null>(null);
-  // 選択中プロジェクトのサーバー側データが空かどうか（合言葉データ引き継ぎ用）
-  const [projectEmpty, setProjectEmpty] = useState(false);
 
   /**
    * ユーザー操作によるデータ変更を、変更履歴付きで適用する。
@@ -257,7 +247,6 @@ export default function App() {
     fetchProject(id)
       .then((proj) => {
         setActiveRole(proj.role);
-        setProjectEmpty(!proj.data || proj.data.guests.length === 0);
         setData(proj.data ?? seedData());
         setAutoWarnings([]);
         setDataProjectId(id);
@@ -300,12 +289,6 @@ export default function App() {
     setDataProjectId(null);
     setLoginNotice("");
     window.google?.accounts.id.disableAutoSelect();
-    // 合言葉同期のデータに戻す
-    fetchRemoteData()
-      .then((remote) => {
-        if (remote) setData(remote);
-      })
-      .catch(() => {});
   };
 
   const handleCreateProject = (name: string) => {
@@ -317,41 +300,6 @@ export default function App() {
       .catch((e) => {
         if (e instanceof UnauthorizedError) expireSession();
         else window.alert("プロジェクトを作成できませんでした。");
-      });
-  };
-
-  // 合言葉同期で保存したデータを、選択中のプロジェクトへ引き継ぐ
-  const handleMigrateLegacy = () => {
-    if (!activeProjectId) return;
-    if (
-      !window.confirm(
-        "合言葉で保存したデータを、このプロジェクトへ引き継ぎます。よろしいですか？",
-      )
-    ) {
-      return;
-    }
-    fetchRemoteData()
-      .then((legacy) => {
-        if (!legacy) {
-          window.alert("合言葉で保存したデータが見つかりませんでした。");
-          return null;
-        }
-        return pushProjectData(activeProjectId, legacy).then(() => legacy);
-      })
-      .then((legacy) => {
-        if (!legacy) return;
-        commit(() => legacy, [{ message: "合言葉データを引き継ぎ" }]);
-        setAutoWarnings([]);
-        setProjectEmpty(false);
-      })
-      .catch((e) => {
-        if (e instanceof UnauthorizedError) {
-          window.alert(
-            "合言葉が違うため引き継げませんでした。ログアウトして合言葉を確認してください。",
-          );
-        } else {
-          window.alert("引き継ぎに失敗しました。");
-        }
       });
   };
 
@@ -387,35 +335,18 @@ export default function App() {
           if (e instanceof UnauthorizedError) expireSession();
           else setSaveError(true);
         });
-      } else if (!getIdToken()) {
-        // 未ログイン時は従来の合言葉同期
-        pushRemoteData(data)
-          .then(() => setAuthError(false))
-          .catch((e) => {
-            if (e instanceof UnauthorizedError) setAuthError(true);
-            else setSaveError(true);
-          });
       }
     }, 800);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, activeProjectId, dataProjectId, activeRole]);
 
-  // 起動時: Google ログイン済みならアカウントを、そうでなければ合言葉同期のデータを読み込む
+  // 起動時: Google ログイン済みならアカウントとプロジェクトを読み込む
   useEffect(() => {
     if (!apiEnabled) return;
     if (googleLoginEnabled && getIdToken()) {
       loadAccount();
-      return;
     }
-    fetchRemoteData()
-      .then((remote) => {
-        if (remote) setData(remote);
-      })
-      .catch((e) => {
-        if (e instanceof UnauthorizedError) setAuthError(true);
-        else setSaveError(true);
-      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -625,83 +556,7 @@ export default function App() {
             onCreateProject={handleCreateProject}
             onInvite={handleInvite}
             onRemoveMember={handleRemoveMember}
-            canMigrateLegacy={
-              projectEmpty &&
-              activeProjectId !== null &&
-              dataProjectId === activeProjectId &&
-              activeRole !== "viewer"
-            }
-            hasLegacyToken={Boolean(getToken())}
-            onMigrateLegacy={handleMigrateLegacy}
           />
-        )}
-
-        {apiEnabled && !me && (
-          <details
-            className="fold no-print"
-            style={{ marginBottom: 12 }}
-            {...(authError ? { open: true } : {})}
-          >
-            <summary>
-              サーバー同期（合言葉）{authError ? " ― 同期できていません" : ""}
-            </summary>
-            <Flex className="fold-body" gap="2" align="center" wrap="wrap">
-            {showTokenForm || authError ? (
-              <>
-                <Text size="2" weight="bold">
-                  合言葉:
-                </Text>
-                <TextField.Root
-                  size="2"
-                  type="password"
-                  placeholder="サーバー同期の合言葉"
-                  value={tokenInput}
-                  onChange={(e) => setTokenInput(e.target.value)}
-                  style={{ minWidth: 200 }}
-                />
-                <Button
-                  size="2"
-                  variant="soft"
-                  color="gray"
-                  onClick={() => {
-                    setToken(tokenInput.trim());
-                    fetchRemoteData()
-                      .then((remote) => {
-                        setAuthError(false);
-                        setTokenInput("");
-                        setShowTokenForm(false);
-                        if (remote) setData(remote);
-                      })
-                      .catch((e) => {
-                        if (e instanceof UnauthorizedError) setAuthError(true);
-                      });
-                  }}
-                >
-                  接続
-                </Button>
-              </>
-            ) : (
-              <>
-                <Text size="2" color="gray">
-                  サーバーと同期中
-                </Text>
-                <Button
-                  size="2"
-                  variant="ghost"
-                  color="gray"
-                  onClick={() => setShowTokenForm(true)}
-                >
-                  合言葉を変更
-                </Button>
-              </>
-            )}
-            {authError && (
-              <Text size="2" color="red">
-                合言葉が違うため、サーバーと同期できていません。
-              </Text>
-            )}
-            </Flex>
-          </details>
         )}
 
         {saveError && (

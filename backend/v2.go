@@ -3,7 +3,6 @@ package main
 // v2 API: Google ログイン＋共同編集。
 // 認証は Google ID token を tokeninfo エンドポイントで検証する。
 // GOOGLE_CLIENT_ID 未設定、またはファイル保存モードでは 503 を返す。
-// 既存の合言葉エンドポイント（/api/projects/{id}）とは独立している。
 
 import (
 	"context"

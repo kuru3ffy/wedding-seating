@@ -4,7 +4,7 @@ name: Deploy backend to Cloud Run
 # - Workload Identity Federation（GitHub リポジトリ kuru3ffy/wedding-seating を信頼）
 # - デプロイ用サービスアカウント（roles/run.admin, roles/artifactregistry.writer,
 #   roles/iam.serviceAccountUser, roles/secretmanager.secretAccessor）
-# - Secret Manager に wedding-seating-database-url / wedding-seating-access-token
+# - Secret Manager に wedding-seating-database-url
 # - リポジトリ変数: GCP_PROJECT_ID, GCP_WORKLOAD_IDENTITY_PROVIDER,
 #   GCP_SERVICE_ACCOUNT, GCP_REGION（省略時 asia-northeast1）
 
@@ -64,12 +64,6 @@ jobs:
             --memory 256Mi \
             --set-env-vars "GOOGLE_CLIENT_ID=152756951352-kde92ueuji962e7hq9eb6euoung8hd4g.apps.googleusercontent.com" \
             --update-secrets "DATABASE_URL=wedding-seating-database-url:latest"
-
-      - name: Remove legacy passphrase secret
-        run: |
-          gcloud run services update wedding-seating-api \
-            --region "${{ vars.GCP_REGION }}" \
-            --remove-secrets ACCESS_TOKEN || true
 
       - name: Show service URL
         run: |
